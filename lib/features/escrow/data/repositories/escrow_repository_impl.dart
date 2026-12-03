@@ -1,75 +1,81 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:sebgo_pay/features/escrow/domain/entities/escrow_entity.dart';
-import 'package:sebgo_pay/features/escrow/domain/repositories/escrow_repository.dart';
-import 'package:sebgo_pay/features/escrow/data/models/escrow_model.dart';
+import 'package:sebgo_pay/core/errors/app_exception.dart';
 
+import '../../domain/entities/public_escrow_entity.dart';
+import '../../domain/entities/payment_attempt_entity.dart';
+import '../../domain/repositories/escrow_repository.dart';
+
+import '../datasources/escrow_remote_datasource.dart';
+import '../models/escrow_model.dart';
+import '../models/payment_attempt_model.dart';
+
+/// Implémentation concrète du contrat EscrowRepository.
+///
+/// Responsabilités :
+/// - déléguer les opérations distantes au DataSource ;
+/// - convertir les réponses JSON en modèles ;
+/// - retourner les entités attendues par le Domain ;
+/// - traduire les erreurs de format en erreurs applicatives.
+///
+/// Cette classe ne doit pas contenir de logique d'interface
+/// ou de règles métier.
 class EscrowRepositoryImpl implements EscrowRepository {
-  final SupabaseClient supabaseClient;
+  final EscrowRemoteDataSource remoteDataSource;
 
-  EscrowRepositoryImpl(this.supabaseClient);
+  const EscrowRepositoryImpl(this.remoteDataSource);
 
-  @override
-  Future<EscrowEntity?> getEscrowByToken(String paymentToken) async {
+  /// Convertit une réponse distante en objet métier.
+  ///
+  /// Une erreur de format indique généralement que le serveur
+  /// n'a pas respecté le contrat de données attendu.
+  T _parseResponse<T>(
+    T Function() parser, {
+    required String code,
+    required String message,
+  }) {
     try {
-      final response = await supabaseClient
-          .from('escrow')
-          .select()
-          .eq('payment_token', paymentToken)
-          .maybeSingle();
-      if (response == null) return null;
-      return EscrowModel.fromMap(response);
-    } catch (e) {
-      throw Exception("Erreur lors de la récupération de l'Escrow : $e");
+      return parser();
+    } on FormatException catch (error) {
+      throw ServerException(
+        message,
+        code: code,
+        cause: error,
+      );
     }
   }
 
   @override
-  Future<EscrowEntity?> getEscrowDetailsByToken(String paymentToken) async {
-    return getEscrowByToken(paymentToken);
+  Future<PublicEscrowEntity> getPublicEscrow(
+    String paymentToken,
+  ) async {
+    final data = await remoteDataSource.getPublicEscrow(
+      paymentToken,
+    );
+
+    return _parseResponse(
+      () => EscrowModel.fromMap(data),
+      code: 'INVALID_ESCROW_DATA',
+      message: 'Les données de cette facture sont invalides.',
+    );
   }
 
   @override
-  Future<void> createEscrow(EscrowEntity escrow) async {
-    try {
-      final model = EscrowModel.fromEntity(escrow);
-      await supabaseClient.from('escrow').insert(model.toMap());
-    } catch (e) {
-      throw Exception("Échec de la création du coffre-fort Escrow : $e");
-    }
-  }
-
-  @override
-  Future<void> processEscrowPayment({
+  Future<PaymentAttemptEntity> initiatePayment({
     required String paymentToken,
     required String buyerPhone,
-    required String buyerCountry,
-    required double paidAmount,
-    required String paidCurrency,
-    required String paymentChannel,
+    required String countryCode,
+    required String paymentMethod,
   }) async {
-    try {
-      await supabaseClient.from('escrow').update({
-        'status': 'LOCKED',
-        'buyer_phone': buyerPhone,
-        'buyer_country': buyerCountry,
-        'paid_amount': paidAmount,
-        'paid_currency': paidCurrency,
-        'canal': paymentChannel,
-      }).eq('payment_token', paymentToken);
-    } catch (e) {
-      throw Exception("Échec du traitement du paiement Escrow : $e");
-    }
-  }
+    final data = await remoteDataSource.initiatePayment(
+      paymentToken: paymentToken,
+      buyerPhone: buyerPhone,
+      countryCode: countryCode,
+      paymentMethod: paymentMethod,
+    );
 
-  @override
-  Future<bool> releaseEscrowFunds(String escrowId) async {
-    try {
-      await supabaseClient.from('escrow').update({
-        'status': 'RELEASED',
-      }).eq('id', escrowId);
-      return true;
-    } catch (e) {
-      throw Exception("Échec de la libération des fonds Escrow : $e");
-    }
+    return _parseResponse(
+      () => PaymentAttemptModel.fromMap(data),
+      code: 'INVALID_PAYMENT_ATTEMPT_DATA',
+      message: 'Les informations retournées pour le paiement sont invalides.',
+    );
   }
 }

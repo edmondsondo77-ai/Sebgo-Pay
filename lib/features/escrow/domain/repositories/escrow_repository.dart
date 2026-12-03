@@ -1,25 +1,25 @@
-import '../entities/escrow_entity.dart';
+import '../entities/public_escrow_entity.dart';
+import '../entities/payment_attempt_entity.dart';
 
+/// Contrat métier du parcours public de paiement Escrow.
+///
+/// Cette interface ne dépend ni de Supabase, ni de Flutter,
+/// ni du protocole HTTP.
+///
+/// Elle expose uniquement les opérations nécessaires au payeur public.
 abstract class EscrowRepository {
-  /// Récupère les détails d'une transaction Escrow via son token unique (lien partagé)
-  Future<EscrowEntity?> getEscrowDetailsByToken(String paymentToken);
+  /// Récupère les informations publiques d'une facture à partir
+  /// de son jeton de paiement.
+  Future<PublicEscrowEntity> getPublicEscrow(String paymentToken);
 
-  /// Traite le paiement de l'acheteur (gestion multi-pays CEDEAO / multi-devises)
-  Future<void> processEscrowPayment({
+  /// Demande la création d'une tentative de paiement.
+  ///
+  /// Le retour PENDING signifie que la demande a été acceptée
+  /// et reste en attente de confirmation du prestataire.
+  Future<PaymentAttemptEntity> initiatePayment({
     required String paymentToken,
     required String buyerPhone,
-    required String buyerCountry,
-    required double paidAmount,
-    required String paidCurrency,
-    required String paymentChannel,
+    required String countryCode,
+    required String paymentMethod,
   });
-
-  /// Libère les fonds du coffre-fort vers le solde du marchand (confirmation de livraison)
-  Future<void> releaseEscrowFunds(String escrowId);
-
-  /// Récupère la transaction Escrow sécurisée via son jeton de paiement
-  Future<EscrowEntity?> getEscrowByToken(String paymentToken);
-
-  /// Autres contrats de méthode (ex: verrouillage des fonds, libération, etc.)
-  Future<void> createEscrow(EscrowEntity escrow);
 }

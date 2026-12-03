@@ -1,0 +1,12 @@
+
+[functions.paxity-webhook]
+verify_jwt = false
+
+[functions.get-public-escrow]
+verify_jwt = false
+
+[functions.initiate-escrow-payment]
+verify_jwt = false
+
+[functions.paxity-proxy]
+verify_jwt = true

@@ -1,9 +1,28 @@
- import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
+import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
+import 'package:sebgo_pay/features/auth/presentation/widgets/country_picker.dart';
+import 'package:sebgo_pay/features/auth/presentation/widgets/otp_input.dart';
+import 'package:sebgo_pay/features/auth/presentation/widgets/phone_input.dart';
+import 'package:sebgo_pay/features/auth/presentation/widgets/pin_input.dart';
+
+/// Écran exclusivement réservé à l'authentification des comptes marchands.
+///
+/// Un compte client ne peut ni accéder à cet écran comme marchand,
+/// ni y créer ou modifier son rôle. L'onboarding commercial d'un client
+/// reste réalisé depuis son espace client.
 class MerchantOnboardingScreen extends StatefulWidget {
-  const MerchantOnboardingScreen({super.key});
+  final AuthSessionController authSessionController;
+  final MerchantOnboardingController merchantController;
+  final Future<void> Function()? onAccessRefreshRequested;
+
+  const MerchantOnboardingScreen({
+    super.key,
+    required this.authSessionController,
+    required this.merchantController,
+    this.onAccessRefreshRequested,
+  });
 
   @override
   State<MerchantOnboardingScreen> createState() =>
@@ -11,25 +30,7 @@ class MerchantOnboardingScreen extends StatefulWidget {
 }
 
 class _MerchantOnboardingScreenState extends State<MerchantOnboardingScreen> {
-  final _supabase = Supabase.instance.client;
-  int _currentStep = 0; // 0: Téléphone, 1: OTP, 2: KYC (si nouveau), 3: PIN
-  bool _isSignUpMode = true;
-  bool _isLoading = false;
-  bool _isExistingUser = false;
-
-  final _phoneController = TextEditingController();
-  final _otpController = TextEditingController();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
-  final _pinController = TextEditingController();
-  final _searchCountryController = TextEditingController();
-
-  String _selectedCountryCode = 'BF';
-  String _searchQuery = '';
-  String _detectedOperator = '';
-
-  // 🌍 Liste exhaustive des 15 pays membres de la CEDEAO (Afrique de l'Ouest)
-  final Map<String, Map<String, dynamic>> _cedeaoCountries = {
+  static const Map<String, Map<String, dynamic>> _supportedCountries = {
     'BF': {
       'name': 'Burkina Faso',
       'dial': '+226',
@@ -152,494 +153,522 @@ class _MerchantOnboardingScreenState extends State<MerchantOnboardingScreen> {
     },
   };
 
+  final _phoneController = TextEditingController();
+  final _otpController = TextEditingController();
+  final _pinController = TextEditingController();
+
+  int _currentStep = 0;
+  bool _isLoading = false;
+  String _selectedCountryCode = 'BF';
+  String _detectedOperator = '';
+
+  Map<String, dynamic> get _selectedCountry =>
+      _supportedCountries[_selectedCountryCode]!;
+
+  String _buildFullPhoneNumber() =>
+      '${_selectedCountry['dial']}${_phoneController.text.trim()}';
+
+  bool _isPhoneNumberValid() {
+    final phone = _phoneController.text.trim();
+    final minLength = _selectedCountry['minLength'] as int;
+    final maxLength = _selectedCountry['maxLength'] as int;
+    return RegExp(r'^\d+$').hasMatch(phone) &&
+        phone.length >= minLength &&
+        phone.length <= maxLength &&
+        RegExp(r'[1-9]').hasMatch(phone);
+  }
+
   @override
   void dispose() {
     _phoneController.dispose();
     _otpController.dispose();
-    _firstNameController.dispose();
-    _lastNameController.dispose();
     _pinController.dispose();
-    _searchCountryController.dispose();
     super.dispose();
   }
 
-  void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: Colors.red.shade700,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  void _detectMobileOperator(String value) {
-    if (_selectedCountryCode == 'BF' && value.length >= 2) {
-      String prefix = value.substring(0, 2);
-      setState(() {
-        if (['06', '07', '54', '55', '56', '74', '75', '76', '77', '78', '79'].contains(prefix)) {
-          _detectedOperator = 'Orange Money🟠';
-        } else if (['01', '02', '03', '50', '51', '52', '53', '60', '61', '62', '63', '64', '65', '66', '67', '68', '69'].contains(prefix)) {
-          _detectedOperator = 'Moov Money🟢';
-        } else if (['04', '05', '70', '71', '72', '73'].contains(prefix)) {
-          _detectedOperator = 'Telecel Faso🔵';
-        } else {
-          _detectedOperator = '';
-        }
-      });
-    } else {
-      setState(() => _detectedOperator = '');
-    }
+  void _showMessage(String message, {bool isError = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor:
+              isError ? Colors.red.shade700 : Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _openCountryPicker() {
-    _searchQuery = '';
-    _searchCountryController.clear();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final filteredCountries = _cedeaoCountries.entries.where((e) {
-              final name = e.value['name'].toString().toLowerCase();
-              final dial = e.value['dial'].toString().toLowerCase();
-              return name.contains(_searchQuery.toLowerCase()) ||
-                  dial.contains(_searchQuery.toLowerCase());
-            }).toList();
-
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.75,
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(2))),
-                  const SizedBox(height: 16),
-                  const Text("Sélectionnez votre pays (CEDEAO)",
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _searchCountryController,
-                    decoration: InputDecoration(
-                      hintText: "Rechercher un pays ou indicatif...",
-                      prefixIcon: const Icon(Icons.search, color: Color(0xFF1677FF)),
-                      filled: true,
-                      fillColor: const Color(0xFFF3F4F6),
-                      enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Color(0xFFD1D5DB))),
-                      focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                              color: Color(0xFF1677FF), width: 2)),
-                    ),
-                    onChanged: (val) => setModalState(() => _searchQuery = val),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: ListView.separated(
-                      itemCount: filteredCountries.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final entry = filteredCountries[index];
-                        final data = entry.value;
-                        return ListTile(
-                          leading: Text(data['flag'],
-                              style: const TextStyle(fontSize: 28)),
-                          title: Text(data['name'],
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                          trailing: Text(data['dial'],
-                              style: const TextStyle(
-                                  color: Color(0xFF1677FF),
-                                  fontWeight: FontWeight.bold)),
-                          onTap: () {
-                            setState(() {
-                              _selectedCountryCode = entry.key;
-                              _phoneController.clear();
-                              _detectedOperator = '';
-                            });
-                            Navigator.pop(context);
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
+    CountryPicker.show(
+      context,
+      countries: _supportedCountries,
+      onSelected: (countryCode) {
+        if (!mounted) return;
+        setState(() {
+          _selectedCountryCode = countryCode;
+          _phoneController.clear();
+          _otpController.clear();
+          _detectedOperator = '';
+        });
       },
     );
   }
 
-  /// ÉTAPE 0 : Envoi réel du code OTP via Supabase Auth
+  void _detectMobileOperator(String value) {
+    if (_selectedCountryCode != 'BF' || value.length < 2) {
+      if (_detectedOperator.isNotEmpty) {
+        setState(() => _detectedOperator = '');
+      }
+      return;
+    }
+
+    final prefix = value.substring(0, 2);
+    String operator = '';
+    if (['06', '07', '54', '55', '56', '74', '75', '76', '77', '78', '79']
+        .contains(prefix)) {
+      operator = 'Orange Money';
+    } else if ([
+      '01',
+      '02',
+      '03',
+      '50',
+      '51',
+      '52',
+      '53',
+      '60',
+      '61',
+      '62',
+      '63',
+      '64',
+      '65',
+      '66',
+      '67',
+      '68',
+      '69'
+    ].contains(prefix)) {
+      operator = 'Moov Money';
+    } else if (['04', '05', '70', '71', '72', '73'].contains(prefix)) {
+      operator = 'Telecel Faso';
+    }
+
+    if (_detectedOperator != operator) {
+      setState(() => _detectedOperator = operator);
+    }
+  }
+
+  void _goToPreviousStep() {
+    if (_isLoading) return;
+    setState(() {
+      if (_currentStep == 1) {
+        _currentStep = 0;
+        _otpController.clear();
+      } else if (_currentStep == 2) {
+        _currentStep = 1;
+        _pinController.clear();
+        _otpController.clear();
+      }
+    });
+  }
+
   Future<void> _submitPhone() async {
-    final country = _cedeaoCountries[_selectedCountryCode]!;
-    final phone = _phoneController.text.trim();
-    if (phone.length < country['minLength'] || phone.length > country['maxLength']) {
-      _showError("Numéro invalide pour ${country['name']} (entre ${country['minLength']} et ${country['maxLength']} chiffres).");
+    if (!_isPhoneNumberValid()) {
+      _showMessage(
+        'Numéro invalide pour ${_selectedCountry['name']}. '
+        'Saisissez entre ${_selectedCountry['minLength']} et '
+        '${_selectedCountry['maxLength']} chiffres.',
+      );
       return;
     }
 
     setState(() => _isLoading = true);
     try {
-      final fullPhone = "${country['dial']}$phone";
-
-      final existingUser = await _supabase
-          .from('profiles')
-          .select()
-          .eq('phone', fullPhone)
-          .maybeSingle();
-
-      _isExistingUser = existingUser != null;
-
-      if (_isSignUpMode && _isExistingUser) {
-        _showError("Ce numéro possède déjà un compte. Passage en mode Connexion.");
-        _isSignUpMode = false;
-      } else if (!_isSignUpMode && !_isExistingUser) {
-        _showError("Aucun compte associé à ce numéro. Veuillez créer un compte.");
-        _isSignUpMode = true;
-        return;
-      }
-
-      await _supabase.auth.signInWithOtp(
-        phone: fullPhone,
+      // Accès marchand = compte existant : aucun signup depuis cet écran.
+      await widget.authSessionController.sendOtp(
+        phone: _buildFullPhoneNumber(),
+        shouldCreateUser: false,
       );
-
-      setState(() => _currentStep = 1);
-    } catch (e) {
-      _showError("Erreur d'envoi OTP : ${e.toString()}");
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  /// ÉTAPE 1 : Validation cryptographique de l'OTP par Supabase
-  Future<void> _verifyOtp() async {
-    final otp = _otpController.text.trim();
-    if (otp.length < 6) {
-      _showError("Veuillez saisir le code SMS à 6 chiffres.");
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      final country = _cedeaoCountries[_selectedCountryCode]!;
-      final fullPhone = "${country['dial']}${_phoneController.text.trim()}";
-
-      final AuthResponse res = await _supabase.auth.verifyOTP(
-        type: OtpType.sms,
-        token: otp,
-        phone: fullPhone,
-      );
-
-      if (res.session == null) {
-        _showError("Code OTP incorrect ou expiré.");
-        return;
-      }
-
+      if (!mounted) return;
       setState(() {
-        if (_isExistingUser || !_isSignUpMode) {
-          _currentStep = 3;
-        } else {
-          _currentStep = 2;
-        }
+        _otpController.clear();
+        _currentStep = 1;
       });
-    } catch (e) {
-      _showError("Code OTP invalide ou expiré.");
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
-  /// ÉTAPE FINALISATION : Enregistrement du Profil lié au VRAI user.id (auth.uid())
-  Future<void> _completeOnboarding() async {
-    final pin = _pinController.text.trim();
-    if (pin.length < 4) {
-      _showError("Veuillez définir un code PIN à 4 chiffres.");
-      return;
-    }
-
-    final currentUser = _supabase.auth.currentUser;
-    if (currentUser == null) {
-      _showError("Session expirée. Veuillez réessayer la validation SMS.");
-      setState(() => _currentStep = 0);
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      final country = _cedeaoCountries[_selectedCountryCode]!;
-      final fullPhone = "${country['dial']}${_phoneController.text.trim()}";
-
-      if (_isExistingUser || !_isSignUpMode) {
-        final response = await _supabase
-            .from('profiles')
-            .select()
-            .eq('id', currentUser.id)
-            .eq('pin_code', pin)
-            .maybeSingle();
-
-        if (response == null) {
-          _showError("Code PIN incorrect.");
-          return;
-        }
-      } else {
-        await _supabase.from('profiles').upsert({
-          'id': currentUser.id,
-          'full_name': "${_lastNameController.text.trim().toUpperCase()} ${_firstNameController.text.trim()}",
-          'phone': fullPhone,
-          'country_code': _selectedCountryCode,
-          'currency': country['currency'],
-          'pin_code': pin,
-          'role': 'merchant',
-          'updated_at': DateTime.now().toIso8601String(),
-        });
-      }
-
-      if (mounted) {
-        Navigator.of(context).pushNamedAndRemoveUntil('/terminal', (route) => false);
-      }
-    } catch (e) {
-      _showError("Erreur d'enregistrement : ${e.toString()}");
+    } catch (_) {
+      _showMessage(
+        "Impossible d'envoyer le code SMS. Vérifiez le numéro et réessayez.",
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final country = _cedeaoCountries[_selectedCountryCode] ?? _cedeaoCountries['BF']!;
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: Colors.white,
-        leading: _currentStep > 0
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new, color: Colors.black),
-                onPressed: () => setState(() => _currentStep--),
-              )
-            : null,
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                        color: const Color(0xFF1677FF).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(14)),
-                    child: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF1677FF), size: 30),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text("SebGo Pay", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
-                ],
-              ),
-              const SizedBox(height: 32),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: _buildStepContent(country),
-                ),
-              ),
-            ],
+  Future<void> _verifyOtp() async {
+    final otp = _otpController.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      _showMessage('Veuillez saisir le code SMS à 6 chiffres.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final verified = await widget.authSessionController.verifyOtp(
+        phone: _buildFullPhoneNumber(),
+        token: otp,
+      );
+      if (!mounted) return;
+      if (!verified) {
+        _showMessage('Code OTP incorrect ou expiré.');
+        return;
+      }
+
+      final hasSession = await widget.authSessionController.hasActiveSession();
+      if (!mounted) return;
+      if (!hasSession) {
+        _showMessage('Session invalide. Recommencez la vérification.');
+        return;
+      }
+
+      final role = (await widget.authSessionController.getCurrentUserRole())
+          ?.trim()
+          .toLowerCase();
+      if (!mounted) return;
+
+      if (role != 'merchant') {
+        _showMessage(
+          role == 'customer'
+              ? 'Ce numéro appartient à un compte client. '
+                  'Connectez-vous depuis l’espace client.'
+              : 'Aucun profil marchand valide n’est associé à ce numéro.',
+        );
+        await widget.authSessionController.signOut();
+        if (!mounted) return;
+        setState(() {
+          _currentStep = 0;
+          _phoneController.clear();
+          _otpController.clear();
+          _pinController.clear();
+        });
+        return;
+      }
+
+      setState(() {
+        _pinController.clear();
+        _currentStep = 2;
+      });
+    } catch (_) {
+      _showMessage(
+        'La vérification a échoué. Vérifiez le code SMS ou réessayez.',
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _verifyAccountPin() async {
+    final pin = _pinController.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      _showMessage('Votre PIN doit contenir exactement 4 chiffres.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final hasSession = await widget.authSessionController.hasActiveSession();
+      if (!mounted) return;
+      if (!hasSession) {
+        _showMessage('Votre session a expiré. Recommencez par SMS.');
+        setState(() {
+          _currentStep = 0;
+          _otpController.clear();
+          _pinController.clear();
+        });
+        return;
+      }
+
+      final role = (await widget.authSessionController.getCurrentUserRole())
+          ?.trim()
+          .toLowerCase();
+      if (!mounted) return;
+      if (role != 'merchant') {
+        _showMessage('Accès refusé : ce compte n’est pas un compte marchand.');
+
+        await widget.authSessionController.signOut();
+
+        if (!mounted) return;
+
+        setState(() {
+          _currentStep = 0;
+          _phoneController.clear();
+          _otpController.clear();
+          _pinController.clear();
+          _detectedOperator = '';
+        });
+
+        return;
+      }
+
+      final valid = await widget.merchantController.verifyAccountPin(pin: pin);
+      if (!mounted) return;
+      if (!valid) {
+        _showMessage('PIN incorrect ou accès marchand indisponible.');
+        return;
+      }
+
+      await widget.onAccessRefreshRequested?.call();
+      if (mounted) {
+        _showMessage('Authentification marchand réussie.', isError: false);
+      }
+    } catch (_) {
+      _showMessage('Impossible de vérifier le PIN marchand. Réessayez.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  InputDecoration get _inputDecoration => InputDecoration(
+        filled: true,
+        fillColor: const Color(0xFFF9FAFB),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFD1D5DB), width: 1.5),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFF1677FF), width: 2),
+        ),
+      );
+
+  Widget _primaryButton({
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: ElevatedButton(
+        onPressed: _isLoading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF1677FF),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
+        child: _isLoading
+            ? const CircularProgressIndicator(color: Colors.white)
+            : Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
       ),
     );
   }
 
-  Widget _buildStepContent(Map<String, dynamic> country) {
-    final inputDecorationTheme = InputDecoration(
-      filled: true,
-      fillColor: const Color(0xFFF9FAFB),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFD1D5DB), width: 1.5)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF1677FF), width: 2.0)),
+  Widget _buildPhoneStep() {
+    final country = _selectedCountry;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Accès marchand',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1F2937),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Saisissez le numéro associé à votre compte marchand.',
+          style: TextStyle(color: Colors.grey, fontSize: 14),
+        ),
+        const SizedBox(height: 28),
+        PhoneInput(
+          controller: _phoneController,
+          countryFlag: country['flag'] as String,
+          dialCode: country['dial'] as String,
+          maxLength: country['maxLength'] as int,
+          onCountryTap: _openCountryPicker,
+          onChanged: _detectMobileOperator,
+        ),
+        if (_detectedOperator.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Opérateur détecté : $_detectedOperator',
+            style: const TextStyle(
+              color: Color(0xFF1677FF),
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+        ],
+        const SizedBox(height: 28),
+        _primaryButton(
+          label: 'Recevoir mon code SMS',
+          onPressed: _submitPhone,
+        ),
+      ],
     );
+  }
 
+  Widget _buildOtpStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Vérification SMS',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Entrez le code à 6 chiffres envoyé au '
+          '${_selectedCountry['dial']} ${_phoneController.text}.',
+          style: const TextStyle(color: Colors.grey, fontSize: 14),
+        ),
+        const SizedBox(height: 28),
+        OtpInput(controller: _otpController, decoration: _inputDecoration),
+        const SizedBox(height: 28),
+        _primaryButton(
+          label: 'Valider le code OTP',
+          onPressed: _verifyOtp,
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: _isLoading ? null : _submitPhone,
+            child: const Text('Renvoyer le code SMS'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPinStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Sécurité de votre compte',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Saisissez le PIN de votre compte à 4 chiffres pour accéder à votre espace marchand.',
+          style: TextStyle(color: Colors.grey, fontSize: 14),
+        ),
+        const SizedBox(height: 28),
+        PinInput(controller: _pinController, decoration: _inputDecoration),
+        const SizedBox(height: 28),
+        _primaryButton(
+          label: 'Accéder à mon espace marchand',
+          onPressed: _verifyAccountPin,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget step;
     switch (_currentStep) {
       case 0:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(_isSignUpMode ? "Créer un compte Marchand" : "Connexion Marchand", style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1F2937))),
-            const SizedBox(height: 8),
-            const Text("Entrez votre numéro de téléphone Mobile Money.", style: TextStyle(color: Colors.grey, fontSize: 14)),
-            const SizedBox(height: 28),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF9FAFB),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFD1D5DB), width: 1.5),
-              ),
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: _openCountryPicker,
-                    child: Row(
+        step = _buildPhoneStep();
+        break;
+      case 1:
+        step = _buildOtpStep();
+        break;
+      case 2:
+        step = _buildPinStep();
+        break;
+      default:
+        step = const SizedBox.shrink();
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      appBar: AppBar(
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        leading: _currentStep > 0
+            ? IconButton(
+                icon: const Icon(
+                  Icons.arrow_back_ios_new,
+                  color: Colors.black87,
+                ),
+                tooltip: 'Étape précédente',
+                onPressed: _isLoading ? null : _goToPreviousStep,
+              )
+            : null,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(32),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(country['flag'], style: const TextStyle(fontSize: 24)),
-                        const SizedBox(width: 8),
-                        Text(country['dial'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1677FF))),
-                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.grey),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF1677FF).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(
+                            Icons.storefront_outlined,
+                            color: Color(0xFF1677FF),
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text(
+                            'SebGo Pay — Marchand',
+                            softWrap: true,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: -0.5,
+                              color: Color(0xFF1F2937),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(height: 28, width: 1.5, color: const Color(0xFFD1D5DB)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _phoneController,
-                      keyboardType: TextInputType.phone,
-                      maxLength: country['maxLength'],
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: _detectMobileOperator,
-                      decoration: const InputDecoration(hintText: "Numéro de téléphone", border: InputBorder.none, counterText: ""),
-                    ),
-                  ),
-                ],
+                    const SizedBox(height: 32),
+                    step,
+                  ],
+                ),
               ),
             ),
-            if (_detectedOperator.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text("Opérateur détecté : $_detectedOperator", style: const TextStyle(color: Color(0xFF1677FF), fontWeight: FontWeight.bold, fontSize: 13)),
-            ],
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1677FF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: _isLoading ? null : _submitPhone,
-                child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text("Envoyer le code SMS", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Center(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(_isSignUpMode ? "Déjà sur SebGo Pay ?" : "Nouveau sur SebGo Pay ?", style: const TextStyle(color: Colors.black87, fontSize: 14, fontWeight: FontWeight.w500)),
-                  TextButton(
-                    onPressed: () => setState(() => _isSignUpMode = !_isSignUpMode),
-                    child: Text(_isSignUpMode ? "Se connecter" : "Créer un compte", style: const TextStyle(color: Color(0xFF1677FF), fontWeight: FontWeight.bold, fontSize: 14)),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-
-      case 1:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Vérification SMS", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text("Entrez le code à 6 chiffres envoyé par SMS au ${country['dial']} ${_phoneController.text}", style: const TextStyle(color: Colors.grey, fontSize: 14)),
-            const SizedBox(height: 28),
-            TextField(
-              controller: _otpController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              style: const TextStyle(fontSize: 28, letterSpacing: 12, fontWeight: FontWeight.bold),
-              decoration: inputDecorationTheme.copyWith(counterText: "", hintText: "••••••"),
-            ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1677FF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: _isLoading ? null : _verifyOtp,
-                child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text("Valider le code OTP", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ),
-          ],
-        );
-
-      case 2:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Identité Légale Marchand", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            const Text("Saisissez votre nom et prénom officiels.", style: TextStyle(color: Colors.grey, fontSize: 14)),
-            const SizedBox(height: 24),
-            TextField(controller: _lastNameController, decoration: inputDecorationTheme.copyWith(labelText: "Nom de famille")),
-            const SizedBox(height: 16),
-            TextField(controller: _firstNameController, decoration: inputDecorationTheme.copyWith(labelText: "Prénom(s)")),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1677FF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: () {
-                  if (_lastNameController.text.trim().isEmpty || _firstNameController.text.trim().isEmpty) {
-                    _showError("Le nom et le prénom sont obligatoires.");
-                    return;
-                  }
-                  setState(() => _currentStep = 3);
-                },
-                child: const Text("Continuer", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ),
-          ],
-        );
-
-      case 3:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(_isExistingUser || !_isSignUpMode ? "Connexion - Code PIN" : "Code PIN Sécurisé", style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            const Text("Saisissez votre code PIN transactionnel à 4 chiffres.", style: TextStyle(color: Colors.grey, fontSize: 14)),
-            const SizedBox(height: 28),
-            TextField(
-              controller: _pinController,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              textAlign: TextAlign.center,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              style: const TextStyle(fontSize: 28, letterSpacing: 16, fontWeight: FontWeight.bold),
-              decoration: inputDecorationTheme.copyWith(counterText: "", hintText: "••••"),
-            ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1677FF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: _isLoading ? null : _completeOnboarding,
-                child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : Text(_isExistingUser || !_isSignUpMode ? "Se connecter" : "Activer mon compte", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ),
-          ],
-        );
-
-      default:
-        return const SizedBox.shrink();
-    }
+          ),
+        ),
+      ),
+    );
   }
 }
