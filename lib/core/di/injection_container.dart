@@ -1,25 +1,28 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'package:sebgo_pay/app/sebgo_app_dependencies.dart';
 
 // ============================================================
 // AUTH - DATA
 // ============================================================
 
-import 'package:sebgo_pay/features/auth/data/datasources/auth_remote_datasource.dart';
-import 'package:sebgo_pay/features/auth/data/repositories/auth_repository_impl.dart';
+import 'package:sebgo_pay/features/auth/data/datasources/auth_session_remote_datasource.dart';
+import 'package:sebgo_pay/features/auth/data/datasources/account_pin_remote_datasource.dart';
+import 'package:sebgo_pay/features/auth/data/datasources/merchant_onboarding_remote_datasource.dart';
 
-import 'package:sebgo_pay/features/customer/data/datasources/customer_remote_datasource.dart';
-import 'package:sebgo_pay/features/customer/data/repositories/customer_repository_impl.dart';
-import 'package:sebgo_pay/features/customer/domain/repositories/customer_repository.dart';
-import 'package:sebgo_pay/features/customer/domain/usecases/get_current_customer_profile_usecase.dart';
-import 'package:sebgo_pay/features/customer/domain/usecases/complete_customer_registration_usecase.dart';
+import 'package:sebgo_pay/features/auth/data/repositories/auth_session_repository_impl.dart';
+import 'package:sebgo_pay/features/auth/data/repositories/account_pin_repository_impl.dart';
+import 'package:sebgo_pay/features/auth/data/repositories/merchant_onboarding_repository_impl.dart';
 
 // ============================================================
 // AUTH - DOMAIN
 // ============================================================
 
-import 'package:sebgo_pay/features/auth/domain/repositories/auth_repository.dart';
+import 'package:sebgo_pay/features/auth/domain/repositories/auth_session_repository.dart';
+import 'package:sebgo_pay/features/auth/domain/repositories/account_pin_repository.dart';
+import 'package:sebgo_pay/features/auth/domain/repositories/merchant_onboarding_repository.dart';
+
 import 'package:sebgo_pay/features/auth/domain/usecase/send_otp_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/verify_otp_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/check_onboarding_status_usecase.dart';
@@ -38,6 +41,17 @@ import 'package:sebgo_pay/features/auth/domain/usecase/has_account_pin_configure
 // ============================================================
 
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
+import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
+
+// ============================================================
+// CUSTOMER - DATA / DOMAIN / PRESENTATION
+// ============================================================
+
+import 'package:sebgo_pay/features/customer/data/datasources/customer_remote_datasource.dart';
+import 'package:sebgo_pay/features/customer/data/repositories/customer_repository_impl.dart';
+import 'package:sebgo_pay/features/customer/domain/repositories/customer_repository.dart';
+import 'package:sebgo_pay/features/customer/domain/usecases/get_current_customer_profile_usecase.dart';
+import 'package:sebgo_pay/features/customer/domain/usecases/complete_customer_registration_usecase.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
 
 // ============================================================
@@ -56,50 +70,60 @@ import 'package:sebgo_pay/features/terminal/data/repositories/terminal_attempt_r
 import 'package:sebgo_pay/features/terminal/domain/repositories/terminal_repository.dart';
 import 'package:sebgo_pay/features/terminal/domain/repositories/terminal_attempt_repository.dart';
 import 'package:sebgo_pay/features/terminal/domain/usecase/process_terminal_action_usecase.dart';
+import 'package:sebgo_pay/features/terminal/domain/services/contact_picker.dart';
+import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_phone_usecase.dart';
 
 // ============================================================
-// ESCROW - DATA
+// TERMINAL - SERVICES
+// ============================================================
+
+import 'package:sebgo_pay/features/terminal/data/datasources/flutter_contact_picker.dart';
+import 'package:sebgo_pay/features/terminal/data/services/phone_number_router_impl.dart';
+
+// ============================================================
+// ESCROW - DATA / DOMAIN / PRESENTATION
 // ============================================================
 
 import 'package:sebgo_pay/features/escrow/data/datasources/escrow_remote_datasource.dart';
 import 'package:sebgo_pay/features/escrow/data/repositories/escrow_repository_impl.dart';
-
-// ============================================================
-// ESCROW - DOMAIN
-// ============================================================
-
 import 'package:sebgo_pay/features/escrow/domain/repositories/escrow_repository.dart';
 import 'package:sebgo_pay/features/escrow/domain/usecase/get_public_escrow.dart';
 import 'package:sebgo_pay/features/escrow/domain/usecase/initiate_escrow_payment.dart';
-
-// ============================================================
-// ESCROW - PRESENTATION
-// ============================================================
-
 import 'package:sebgo_pay/features/escrow/presentation/controllers/escrow_payment_controller.dart';
-import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
-import 'package:sebgo_pay/features/terminal/domain/services/contact_picker.dart';
-import 'package:sebgo_pay/features/terminal/data/datasources/flutter_contact_picker.dart';
-import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_phone_usecase.dart';
-import 'package:sebgo_pay/features/terminal/data/services/phone_number_router_impl.dart';
 
-/// Assemble les dÃ©pendances utilisÃ©es par l'application.
+/// Assemble les dépendances utilisées par l'application.
 ///
-/// Les implÃ©mentations concrÃ¨tes sont construites ici.
-/// Les UseCases dÃ©pendent uniquement des contrats Domain.
+/// Les implémentations concrètes sont construites ici.
+/// Les UseCases dépendent uniquement des contrats Domain.
 class InjectionContainer implements SebGoAppDependencies {
   final SupabaseClient _client;
-  final AuthRepository _authRepository;
+
+  // AUTH
+  final AuthSessionRepository _authSessionRepository;
+  final AccountPinRepository _accountPinRepository;
+  final MerchantOnboardingRepository _merchantOnboardingRepository;
+
+  // CUSTOMER
   final CustomerRepository _customerRepository;
+
+  // TERMINAL
   final TerminalRepository _terminalRepository;
   final TerminalAttemptRepository _terminalAttemptRepository;
+
+  // ESCROW
   final EscrowRepository _escrowRepository;
 
-  /// Initialise les repositories et leurs sources de donnÃ©es.
+  /// Initialise les repositories et leurs sources de données.
   InjectionContainer(SupabaseClient client)
       : _client = client,
-        _authRepository = AuthRepositoryImpl(
-          AuthRemoteDataSource(client),
+        _authSessionRepository = AuthSessionRepositoryImpl(
+          AuthSessionRemoteDataSource(client),
+        ),
+        _accountPinRepository = AccountPinRepositoryImpl(
+          AccountPinRemoteDataSource(client),
+        ),
+        _merchantOnboardingRepository = MerchantOnboardingRepositoryImpl(
+          MerchantOnboardingRemoteDataSource(client),
         ),
         _customerRepository = CustomerRepositoryImpl(
           CustomerRemoteDataSource(client),
@@ -120,70 +144,70 @@ class InjectionContainer implements SebGoAppDependencies {
   // AUTH - CONTROLLERS
   // ==========================================================
 
-  /// Construit le contrÃ´leur partagÃ© de session et d'authentification.
+  /// Construit le contrôleur partagé de session et d'authentification.
   @override
   AuthSessionController createAuthSessionController() {
-    final repository = _authRepository;
-
     return AuthSessionController(
-      sendOtpUseCase: SendOtpUseCase(repository),
-      verifyOtpUseCase: VerifyOtpUseCase(repository),
-      checkActiveSessionUseCase: CheckActiveSessionUseCase(repository),
-      getCurrentUserRoleUseCase: GetCurrentUserRoleUseCase(repository),
+      sendOtpUseCase: SendOtpUseCase(_authSessionRepository),
+      verifyOtpUseCase: VerifyOtpUseCase(_authSessionRepository),
+      checkActiveSessionUseCase:
+          CheckActiveSessionUseCase(_authSessionRepository),
+      getCurrentUserRoleUseCase:
+          GetCurrentUserRoleUseCase(_authSessionRepository),
       hasAccountPinConfiguredUseCase:
-          HasAccountPinConfiguredUseCase(repository),
-      signOutUseCase: SignOutUseCase(repository),
+          HasAccountPinConfiguredUseCase(_accountPinRepository),
+      signOutUseCase: SignOutUseCase(_authSessionRepository),
     );
   }
 
-  /// Construit le contrÃ´leur d'authentification client.
+  /// Construit le contrôleur d'authentification client.
   @override
   CustomerController createCustomerController() {
-    final repository = _customerRepository;
-
     return CustomerController(
       getCurrentCustomerProfileUseCase:
-          GetCurrentCustomerProfileUseCase(repository),
+          GetCurrentCustomerProfileUseCase(_customerRepository),
       completeCustomerRegistrationUseCase:
-          CompleteCustomerRegistrationUseCase(repository),
+          CompleteCustomerRegistrationUseCase(_customerRepository),
     );
   }
 
-  /// Construit le contrÃ´leur d'authentification marchand.
+  /// Construit le contrôleur d'authentification marchand.
   @override
   MerchantOnboardingController createMerchantOnboardingController() {
-    final repository = _authRepository;
-
     return MerchantOnboardingController(
       checkMerchantAccessUseCase: createMerchantAccessUseCase(),
-      checkOnboardingStatusUseCase: CheckOnboardingStatusUseCase(repository),
-      verifyAccountPinUseCase: VerifyAccountPinUseCase(repository),
+      checkOnboardingStatusUseCase:
+          CheckOnboardingStatusUseCase(_merchantOnboardingRepository),
+      verifyAccountPinUseCase: VerifyAccountPinUseCase(_accountPinRepository),
       completeMerchantOnboardingUseCase:
-          CompleteMerchantOnboardingUseCase(repository),
-      getCurrentUserRoleUseCase: GetCurrentUserRoleUseCase(repository),
-      signOutUseCase: SignOutUseCase(repository),
+          CompleteMerchantOnboardingUseCase(_merchantOnboardingRepository),
+      getCurrentUserRoleUseCase:
+          GetCurrentUserRoleUseCase(_authSessionRepository),
+      signOutUseCase: SignOutUseCase(_authSessionRepository),
     );
   }
 
-  /// Construit le cas d'utilisation de vÃ©rification
-  /// de l'accÃ¨s marchand.
+  /// Construit le cas d'utilisation de vérification de l'accès marchand.
   @override
   CheckMerchantAccessUseCase createMerchantAccessUseCase() {
     return CheckMerchantAccessUseCase(
-      checkActiveSessionUseCase: CheckActiveSessionUseCase(_authRepository),
-      getCurrentUserRoleUseCase: GetCurrentUserRoleUseCase(_authRepository),
+      checkActiveSessionUseCase:
+          CheckActiveSessionUseCase(_authSessionRepository),
+      getCurrentUserRoleUseCase:
+          GetCurrentUserRoleUseCase(_authSessionRepository),
       checkOnboardingStatusUseCase:
-          CheckOnboardingStatusUseCase(_authRepository),
-      checkActiveProfileUseCase: CheckActiveProfileUseCase(_authRepository),
+          CheckOnboardingStatusUseCase(_merchantOnboardingRepository),
+      checkActiveProfileUseCase:
+          CheckActiveProfileUseCase(_authSessionRepository),
     );
   }
 
-  /// Construit le contrÃ´le d'accÃ¨s client.
+  /// Construit le contrôle d'accès client.
   @override
   CheckCustomerAccessUseCase createCustomerAccessUseCase() {
     return CheckCustomerAccessUseCase(
-      _authRepository,
-      _authRepository,
+      _authSessionRepository,
+      _accountPinRepository,
     );
   }
 
@@ -202,6 +226,7 @@ class InjectionContainer implements SebGoAppDependencies {
 
   @override
   ContactPicker createContactPicker() => const FlutterContactPicker();
+
   @override
   ValidateRecipientPhoneUseCase createValidateRecipientPhoneUseCase() {
     return ValidateRecipientPhoneUseCase(
@@ -213,14 +238,12 @@ class InjectionContainer implements SebGoAppDependencies {
   // ESCROW - CONTROLLERS
   // ==========================================================
 
-  /// Construit le contrÃ´leur de paiement Escrow.
+  /// Construit le contrôleur de paiement Escrow.
   @override
   EscrowPaymentController createEscrowPaymentController() {
-    final repository = _escrowRepository;
-
     return EscrowPaymentController(
-      getPublicEscrow: GetPublicEscrow(repository),
-      initiateEscrowPayment: InitiateEscrowPayment(repository),
+      getPublicEscrow: GetPublicEscrow(_escrowRepository),
+      initiateEscrowPayment: InitiateEscrowPayment(_escrowRepository),
     );
   }
 
