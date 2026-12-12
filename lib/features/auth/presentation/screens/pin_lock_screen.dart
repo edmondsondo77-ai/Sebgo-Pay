@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+﻿import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -11,6 +11,7 @@ class PinLockScreen extends StatefulWidget {
   final MerchantOnboardingController controller;
 
   final VoidCallback onUnlocked;
+  final bool Function()? isSessionValid;
   final VoidCallback onSignedOut;
 
   const PinLockScreen({
@@ -19,6 +20,7 @@ class PinLockScreen extends StatefulWidget {
     required this.currentMode,
     required this.controller,
     required this.onUnlocked,
+    this.isSessionValid,
     required this.onSignedOut,
   });
 
@@ -27,6 +29,9 @@ class PinLockScreen extends StatefulWidget {
 }
 
 class _PinLockScreenState extends State<PinLockScreen> {
+  bool get _isCurrentSession =>
+      mounted && (widget.isSessionValid?.call() ?? true);
+
   String _pin = '';
   String? _message;
 
@@ -49,9 +54,11 @@ class _PinLockScreenState extends State<PinLockScreen> {
   ///
   /// Cette méthode est commune au PIN et à la biométrie.
   Future<void> _authorizeAndNavigateToTerminal() async {
+    if (!_isCurrentSession) return;
+
     final accessState = await widget.controller.checkMerchantAccess();
 
-    if (!mounted) return;
+    if (!_isCurrentSession) return;
 
     if (accessState == MerchantAccessState.authenticated) {
       _navigateToTerminal();
@@ -66,7 +73,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   }
 
   Future<void> _authenticateBiometrics() async {
-    if (kIsWeb || _isAuthenticating || !mounted) return;
+    if (kIsWeb || _isAuthenticating || !_isCurrentSession) return;
 
     setState(() {
       _isAuthenticating = true;
@@ -77,7 +84,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
       final canCheck =
           await _auth.canCheckBiometrics || await _auth.isDeviceSupported();
 
-      if (!mounted) return;
+      if (!_isCurrentSession) return;
 
       if (!canCheck) {
         setState(() {
@@ -95,7 +102,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
         ),
       );
 
-      if (!mounted) return;
+      if (!_isCurrentSession) return;
 
       if (authenticated) {
         await _authorizeAndNavigateToTerminal();
@@ -104,7 +111,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
       debugPrint('Erreur biométrique : $e');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (mounted) {
+      if (_isCurrentSession) {
         setState(() {
           _message =
               'Biométrie indisponible ou non validée. Utilisez votre PIN.';
@@ -120,7 +127,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   }
 
   Future<void> _verifyPin(String enteredPin) async {
-    if (_isAuthenticating || !mounted) return;
+    if (_isAuthenticating || !_isCurrentSession) return;
 
     if (!RegExp(r'^[0-9]{4}$').hasMatch(enteredPin)) {
       setState(() {
@@ -140,7 +147,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
         pin: enteredPin,
       );
 
-      if (!mounted) return;
+      if (!_isCurrentSession) return;
 
       if (!result) {
         setState(() {
@@ -158,7 +165,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
       debugPrint('Erreur de vérification du PIN : $e');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (mounted) {
+      if (_isCurrentSession) {
         setState(() {
           _pin = '';
           _message =
@@ -199,12 +206,15 @@ class _PinLockScreenState extends State<PinLockScreen> {
   }
 
   void _navigateToTerminal() {
-    if (!mounted) return;
+    if (!_isCurrentSession) return;
 
-    // Informe SebGoApp que le verrouillage a été validé.
     widget.onUnlocked();
 
-    Navigator.pushReplacementNamed(context, '/terminal');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isCurrentSession) return;
+
+      Navigator.pushReplacementNamed(context, '/terminal');
+    });
   }
 
   Future<void> _signOut() async {
@@ -218,21 +228,16 @@ class _PinLockScreenState extends State<PinLockScreen> {
     try {
       await widget.controller.signOut();
 
-      if (!mounted) return;
+      if (!mounted || !_isCurrentSession) return;
 
-      // Réinitialise l'état d'accès dans SebGoApp.
+// SebGoApp réinitialise les droits et reconstruit automatiquement
+      // l'écran d'accueil après la déconnexion.
       widget.onSignedOut();
-
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        '/',
-        (route) => false,
-      );
     } catch (e, stackTrace) {
       debugPrint('Erreur de déconnexion : $e');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (mounted) {
+      if (mounted && _isCurrentSession) {
         setState(() {
           _message = 'Déconnexion impossible. Réessayez.';
         });

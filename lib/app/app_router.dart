@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:sebgo_pay/core/config/supabase_config.dart';
-import 'package:sebgo_pay/core/di/injection_container.dart';
 import 'package:sebgo_pay/features/auth/domain/entities/merchant_access_state.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/screens/pin_lock_screen.dart';
@@ -11,8 +9,8 @@ import 'package:sebgo_pay/features/terminal/domain/usecase/process_terminal_acti
 import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_phone_usecase.dart';
 import 'package:sebgo_pay/features/terminal/presentation/controllers/merchant_terminal_controller.dart';
 import 'package:sebgo_pay/features/terminal/domain/services/contact_picker.dart';
-import 'package:sebgo_pay/features/terminal/data/services/share_plus_invoice_sharer.dart';
-import 'package:sebgo_pay/features/terminal/presentation/navigation/flutter_terminal_navigator.dart';
+import 'package:sebgo_pay/features/terminal/domain/services/invoice_sharer.dart';
+import 'package:sebgo_pay/features/terminal/presentation/navigation/terminal_navigator.dart';
 
 class AppRouter {
   AppRouter._();
@@ -51,7 +49,7 @@ class AppRouter {
     return null;
   }
 
-  /// Routes statiques protÃ©gÃ©es par l'accÃ¨s marchand
+  /// Routes statiques protÃƒÂ©gÃƒÂ©es par l'accÃƒÂ¨s marchand
   /// et le verrouillage PIN.
   static Map<String, WidgetBuilder> getRoutes({
     required String? Function() getMerchantId,
@@ -60,10 +58,13 @@ class AppRouter {
     required ProcessTerminalActionUsecase processActionUsecase,
     required ValidateRecipientPhoneUseCase validateRecipientPhoneUseCase,
     required ContactPicker contactPicker,
+    required InvoiceSharer invoiceSharer,
+    required TerminalNavigator terminalNavigator,
     required MerchantOnboardingController onboardingController,
     required MerchantAccessState? merchantAccessState,
     required bool isTerminalUnlocked,
     required VoidCallback onUnlocked,
+    required bool Function() isSessionValid,
     required VoidCallback onSignedOut,
   }) {
     return {
@@ -84,8 +85,8 @@ class AppRouter {
           return const Scaffold(
             body: Center(
               child: Text(
-                'AccÃ¨s marchand non autorisÃ©. '
-                'Veuillez revenir Ã  lâ€™Ã©cran de connexion.',
+                'Acc\u00E8s marchand non autoris\u00E9. '
+                'Veuillez revenir \u00E0 l\u2019\u00E9cran de connexion.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -98,6 +99,7 @@ class AppRouter {
             currentMode: currentMode,
             controller: onboardingController,
             onUnlocked: onUnlocked,
+            isSessionValid: isSessionValid,
             onSignedOut: onSignedOut,
           );
         }
@@ -108,8 +110,8 @@ class AppRouter {
           processActionUsecase: processActionUsecase,
           validateRecipientPhoneUseCase: validateRecipientPhoneUseCase,
           contactPicker: contactPicker,
-          invoiceSharer: const SharePlusInvoiceSharer(),
-          terminalNavigator: const FlutterTerminalNavigator(),
+          invoiceSharer: invoiceSharer,
+          terminalNavigator: terminalNavigator,
           merchantId: merchantId,
         );
       },
@@ -118,11 +120,11 @@ class AppRouter {
 
   /// Route dynamique des liens de paiement publics.
   ///
-  /// Cette route crÃ©e son propre contrÃ´leur.
-  /// L'Ã©cran Escrow en devient donc propriÃ©taire.
+  /// Cette route crÃƒÂ©e son propre contrÃƒÂ´leur.
+  /// L'ÃƒÂ©cran Escrow en devient donc propriÃƒÂ©taire.
   static Route<dynamic>? onGenerateRoute(
     RouteSettings settings, {
-    EscrowPaymentController Function()? createEscrowController,
+    required EscrowPaymentController Function() createEscrowController,
   }) {
     final routeName = settings.name;
 
@@ -136,10 +138,7 @@ class AppRouter {
       return null;
     }
 
-    final escrowController = createEscrowController?.call() ??
-        InjectionContainer(
-          SupabaseConfig.client,
-        ).createEscrowPaymentController();
+    final escrowController = createEscrowController();
 
     return MaterialPageRoute<void>(
       builder: (_) => EscrowPaymentScreen(

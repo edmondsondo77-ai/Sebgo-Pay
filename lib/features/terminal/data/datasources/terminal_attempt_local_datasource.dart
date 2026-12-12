@@ -51,7 +51,7 @@ class TerminalAttemptLocalDataSource {
   }
 
   String _storageKey(String merchantId) {
-    return '$_keyPrefix$merchantId';
+    return '$_keyPrefix${merchantId.trim()}';
   }
 
   void _validateMerchantId(String merchantId) {

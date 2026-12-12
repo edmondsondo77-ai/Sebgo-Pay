@@ -1,4 +1,10 @@
- import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createPaymentProvider } from "../_shared/payment_provider_factory.ts";
+import {
+  type PaymentProviderCreateResult,
+  PaymentProviderError,
+  type PaymentProviderName,
+} from "../_shared/payment_provider.ts";
 
 const PUBLIC_ORIGIN = "https://sebgo-pay-web.pages.dev";
 
@@ -10,16 +16,6 @@ const corsHeaders = {
   "Access-Control-Max-Age": "86400",
   "Content-Type": "application/json",
 };
-
-const PAXITY_BASE_URL = (
-  Deno.env.get("PAXITY_API_BASE_URL") ?? "https://api-v2.paxity.io"
-).replace(/\/+$/, "");
-
-const PAXITY_ORGANIZATION_ID =
-  Deno.env.get("PAXITY_ORGANIZATION_ID") ??
-  "efd0b546-678b-4b60-a292-3498c1b79e7c";
-
-const PAXITY_ENV = Deno.env.get("PAXITY_ENV") ?? "test";
 
 const dialCodes: Record<string, string> = {
   BF: "+226",
@@ -46,7 +42,10 @@ type PaymentAttempt = {
   id: string;
   status: string;
   idempotency_key: string;
+  provider_name?: PaymentProviderName;
   provider_transaction_id?: string | null;
+  checkout_url?: string | null;
+  expires_at?: string | null;
 };
 
 type PaymentMethodConfig = {
@@ -192,9 +191,7 @@ function normalizePhone(
     if (!dial) return null;
 
     const dialDigits = dial.slice(1);
-    phone = digits.startsWith(dialDigits)
-      ? `+${digits}`
-      : `${dial}${digits}`;
+    phone = digits.startsWith(dialDigits) ? `+${digits}` : `${dial}${digits}`;
   }
 
   return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null;
@@ -205,9 +202,7 @@ function errorLog(message: string, code?: string | null) {
 }
 
 function getString(value: unknown): string | null {
-  return typeof value === "string" && value.trim()
-    ? value.trim()
-    : null;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 /**
@@ -243,7 +238,8 @@ function extractProviderTransactionId(
   return null;
 }
 
- function extractCheckoutUrl(body: JsonObject): string | null                                         {  const data = isObject(body.data) ? body.data : body;
+function extractCheckoutUrl(body: JsonObject): string | null {
+  const data = isObject(body.data) ? body.data : body;
 
   const value = getString(data.redirect_url);
 
@@ -260,7 +256,8 @@ function extractProviderTransactionId(
   }
 }
 
-  function extractExpiryDate(body: JsonObject): string | null                                          { const data = isObject(body.data) ? body.data : body;
+function extractExpiryDate(body: JsonObject): string | null {
+  const data = isObject(body.data) ? body.data : body;
 
   const value = getString(data.expires_at);
 
@@ -277,8 +274,8 @@ function extractProviderMessage(body: JsonObject | null): string | null {
   if (!body) return null;
   return (
     getString(body.message) ??
-    getString(body.error_description) ??
-    getString(body.error)
+      getString(body.error_description) ??
+      getString(body.error)
   );
 }
 
@@ -317,10 +314,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const token = body.token.trim();
-    const countryCode =
-      typeof body.country_code === "string"
-        ? body.country_code.trim().toUpperCase()
-        : "";
+    const countryCode = typeof body.country_code === "string"
+      ? body.country_code.trim().toUpperCase()
+      : "";
 
     if (!Object.prototype.hasOwnProperty.call(dialCodes, countryCode)) {
       return json({ error: "UNSUPPORTED_COUNTRY" }, 400);
@@ -331,10 +327,9 @@ Deno.serve(async (req: Request) => {
       return json({ error: "INVALID_BUYER_PHONE" }, 400);
     }
 
-    const paymentMethod =
-      typeof body.payment_method === "string"
-        ? body.payment_method.trim().toUpperCase()
-        : "";
+    const paymentMethod = typeof body.payment_method === "string"
+      ? body.payment_method.trim().toUpperCase()
+      : "";
 
     if (!paymentMethod) {
       return json({ error: "PAYMENT_METHOD_REQUIRED" }, 400);
@@ -379,17 +374,24 @@ Deno.serve(async (req: Request) => {
       }, 409);
     }
 
-    const apiKey = Deno.env.get("PAXITY_API_KEY");
+    // Valider le fournisseur sélectionné AVANT la réservation SQL.
+    const provider = createPaymentProvider();
+
+    try {
+      provider.validateConfiguration();
+    } catch (error) {
+      errorLog(
+        "Payment provider configuration is invalid:",
+        error instanceof Error ? error.message : "UNKNOWN",
+      );
+      return json({ error: "SERVER_CONFIGURATION_ERROR" }, 500);
+    }
+
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
-    if (
-      !apiKey ||
-      !supabaseUrl ||
-      !serviceRoleKey ||
-      !PAXITY_ORGANIZATION_ID
-    ) {
-      errorLog("Required server configuration is missing.");
+    if (!supabaseUrl || !serviceRoleKey) {
+      errorLog("Supabase server configuration is missing.");
       return json({ error: "SERVER_CONFIGURATION_ERROR" }, 500);
     }
 
@@ -403,7 +405,9 @@ Deno.serve(async (req: Request) => {
     // 1. Vérifier l'existence de la facture.
     const { data: escrow, error: escrowError } = await admin
       .from("escrow")
-      .select("id, payment_token, amount, currency, status, merchant_id")
+      .select(
+        "id, payment_token, amount, currency, status, merchant_id, customer_id",
+      )
       .eq("payment_token", token)
       .maybeSingle();
 
@@ -416,14 +420,65 @@ Deno.serve(async (req: Request) => {
       return json({ error: "PAYMENT_NOT_FOUND" }, 404);
     }
 
+    // QR_INVOICE_OWNER_CHECK
+    // Les anciennes factures publiques restent accessibles sans session.
+    // Les factures QR sont exclusivement payables par leur client propriétaire.
+    if (escrow.customer_id !== null) {
+      if (
+        typeof escrow.customer_id !== "string" ||
+        !escrow.customer_id.trim()
+      ) {
+        errorLog("QR invoice has an invalid customer identity.");
+        return json({ error: "INVALID_INVOICE_OWNER" }, 500);
+      }
+
+      const authorization = req.headers.get("authorization");
+      const bearerMatch = authorization?.match(/^Bearer\s+(.+)$/i);
+
+      if (!bearerMatch || !bearerMatch[1].trim()) {
+        return json({ error: "AUTH_REQUIRED" }, 401);
+      }
+
+      const accessToken = bearerMatch[1].trim();
+      const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+
+      if (!anonKey) {
+        errorLog("Supabase anonymous key is missing.");
+        return json({ error: "SERVER_CONFIGURATION_ERROR" }, 500);
+      }
+
+      const authClient = createClient(supabaseUrl, anonKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      });
+
+      const {
+        data: { user },
+        error: authError,
+      } = await authClient.auth.getUser(accessToken);
+
+      if (authError || !user) {
+        return json({ error: "INVALID_SESSION" }, 401);
+      }
+
+      if (user.id.toLowerCase() !== escrow.customer_id.toLowerCase()) {
+        return json({ error: "QR_INVOICE_OWNER_MISMATCH" }, 403);
+      }
+    }
+
     // 2. Réserver atomiquement une tentative.
     // La fonction SQL verrouille la facture et fournit le montant/devise
     // faisant foi. La même clé est réutilisée pour l'appel fournisseur.
-    const { data: reservationData, error: reservationError } =
-      await admin.rpc("reserve_paxity_payment_attempt", {
+    const { data: reservationData, error: reservationError } = await admin.rpc(
+      "reserve_paxity_payment_attempt",
+      {
         p_payment_token: token,
         p_idempotency_key: crypto.randomUUID(),
-      });
+        p_provider_name: provider.name,
+      },
+    );
 
     if (reservationError) {
       errorLog("Payment attempt reservation failed:", reservationError.code);
@@ -444,6 +499,27 @@ Deno.serve(async (req: Request) => {
         return json({ error: "PAYMENT_NOT_FOUND" }, 404);
       case "ALREADY_PAID":
         return json({ error: "ALREADY_PAID" }, 409);
+      case "PAYMENT_REQUIRES_RECONCILIATION":
+        return json({
+          error: "PAYMENT_REQUIRES_RECONCILIATION",
+          status: "REQUIRES_RECONCILIATION",
+          message:
+            "Cette facture nécessite un rapprochement manuel. Aucune nouvelle demande ne sera envoyée à Paxity.",
+        }, 409);
+
+      case "MERCHANT_NOT_AVAILABLE":
+        return json({
+          error: "MERCHANT_NOT_AVAILABLE",
+          message: "Ce marchand n'est plus autorisé à recevoir des paiements.",
+        }, 409);
+
+      case "PROVIDER_CONFLICT":
+        return json({
+          error: "PAYMENT_PROVIDER_CONFLICT",
+          message:
+            "Une tentative existe déjà avec un autre fournisseur. Aucun nouveau paiement ne sera lancé.",
+        }, 409);
+
       case "PAYMENT_NOT_AVAILABLE":
         return json({ error: "PAYMENT_NOT_AVAILABLE" }, 409);
 
@@ -478,11 +554,23 @@ Deno.serve(async (req: Request) => {
         }
 
         const existingAttempt = existingValue as unknown as PaymentAttempt;
+
+        if (existingAttempt.provider_name !== provider.name) {
+          errorLog("Existing payment attempt provider mismatch.");
+          return json({
+            error: "PAYMENT_PROVIDER_MISMATCH",
+            status: "REQUIRES_RECONCILIATION",
+          }, 409);
+        }
+
         return json({
           status: "PENDING",
           reference: `SEBGO-${existingAttempt.id}`,
-          provider_transaction_id:
-            getString(existingAttempt.provider_transaction_id),
+          provider_transaction_id: getString(
+            existingAttempt.provider_transaction_id,
+          ),
+          redirect_url: getString(existingAttempt.checkout_url),
+          expires_at: getString(existingAttempt.expires_at),
           message:
             "Une transaction est déjà en attente. Aucune nouvelle demande n'a été envoyée à Paxity.",
         }, 200);
@@ -494,9 +582,7 @@ Deno.serve(async (req: Request) => {
       default:
         errorLog(
           "Reservation RPC returned an unknown result:",
-          typeof reservationResult === "string"
-            ? reservationResult
-            : "UNKNOWN",
+          typeof reservationResult === "string" ? reservationResult : "UNKNOWN",
         );
         return json({ error: "UNKNOWN_RESERVATION_RESULT" }, 500);
     }
@@ -551,59 +637,38 @@ Deno.serve(async (req: Request) => {
       amount_minor: amount,
     };
 
-    // 3. Créer la transaction par l'API directe Paxity.
-    let providerResponse: Response;
+    // 3. Créer la transaction à travers le contrat fournisseur.
+    // La clé d'idempotence provient de la réservation SQL.
+    let providerResult: PaymentProviderCreateResult;
 
     try {
-      providerResponse = await fetch(
-        `${PAXITY_BASE_URL}/v2/external/transactions`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "organizationId": PAXITY_ORGANIZATION_ID,
-            "X-Paxity-Env": PAXITY_ENV,
-            "X-Api-Key": apiKey,
-            "Idempotency-Key": attempt.idempotency_key,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(20000),
+      providerResult = await provider.createPayment({
+        attemptId: attempt.id,
+        escrowId: escrow.id,
+        amount,
+        currency: currency as "XOF" | "XAF",
+        paymentMethod,
+        providerMethod: methodConfig.providerMethod,
+        countryCode,
+        customerPhone: buyerPhone,
+        idempotencyKey: attempt.idempotency_key,
+        description: `Paiement facture SebGo Pay ${reference}`,
+        metadata: {
+          reference,
+          sebgo_attempt_id: attempt.id,
+          sebgo_escrow_id: escrow.id,
+          sebgo_payment_token: token,
+          payment_method: paymentMethod,
         },
-      );
-    } catch {
-      // Le fournisseur peut avoir reçu la demande malgré un timeout.
-      // Garder CREATING empêche une nouvelle soumission aveugle.
-      errorLog("Paxity direct transaction request failed.");
-      return json({
-        error: "PAXITY_UNREACHABLE",
-        reference,
-        message:
-          "Le résultat de la demande est incertain. Ne relancez pas un nouveau paiement avant rapprochement.",
-      }, 502);
-    }
+      });
+    } catch (error) {
+      const providerError = error instanceof PaymentProviderError
+        ? error
+        : null;
 
-    const providerText = await providerResponse.text();
-    let providerBody: JsonObject | null = null;
-
-    try {
-      const parsed: unknown = providerText ? JSON.parse(providerText) : null;
-      if (isObject(parsed)) providerBody = parsed;
-    } catch {
-      // Ne jamais transmettre au navigateur la réponse brute du fournisseur.
-    }
-
-    if (
-      providerResponse.status < 200 ||
-      providerResponse.status >= 300 ||
-      !providerBody
-    ) {
-      // Un refus 4xx explicite est considéré comme définitif.
-      // Un 5xx ou une réponse 2xx illisible reste ambigu : CREATING est conservé.
-      if (
-        providerResponse.status >= 400 &&
-        providerResponse.status < 500
-      ) {
+      // Un refus explicite est définitif.
+      // Un résultat incertain conserve CREATING pour éviter un double débit.
+      if (providerError?.outcome === "REJECTED") {
         const { error: failedUpdateError } = await admin
           .from("paxity_payment_attempts")
           .update({
@@ -622,103 +687,159 @@ Deno.serve(async (req: Request) => {
       }
 
       errorLog(
-        "Paxity direct transaction was not confirmed. HTTP status:",
-        String(providerResponse.status),
+        "Payment provider creation failed:",
+        providerError?.message ?? "UNKNOWN",
       );
 
       return json({
-        error: "PAXITY_TRANSACTION_CREATION_FAILED",
+        error: providerError?.outcome === "REJECTED"
+          ? "PAYMENT_PROVIDER_TRANSACTION_REJECTED"
+          : "PAYMENT_PROVIDER_TRANSACTION_OUTCOME_UNKNOWN",
         reference,
-        provider_message: extractProviderMessage(providerBody),
+        provider_message: providerError?.providerMessage ?? null,
+        message: providerError?.outcome === "REJECTED"
+          ? "Le fournisseur a refusé la demande de paiement."
+          : "Le résultat est incertain. Une vérification est nécessaire avant toute nouvelle tentative.",
+      }, providerError?.outcome === "REJECTED" ? 502 : 502);
+    }
+
+    // Une création de transaction ne signifie jamais que le paiement est réussi.
+    if (providerResult.status !== "PENDING") {
+      errorLog("Provider returned an unsupported creation status.");
+      return json({
+        error: "UNSUPPORTED_PROVIDER_STATUS",
+        reference,
       }, 502);
     }
 
-     const providerTransactionId =
-  extractProviderTransactionId(providerBody);
+    // 4. Vérifier la réponse fournisseur avant toute finalisation.
+    const providerTransactionId = getString(
+      providerResult.providerTransactionId,
+    );
 
-const checkoutUrl =
-  extractCheckoutUrl(providerBody);
+    if (!providerTransactionId) {
+      errorLog("Paxity response has no transaction identifier.");
 
-const expiresAt =
-  extractExpiryDate(providerBody);
-
-const { data: pendingAttempt, error: pendingError } =
-  await admin.from("paxity_payment_attempts").update({
-    provider_transaction_id: providerTransactionId,
-    checkout_url: checkoutUrl,
-    expires_at: expiresAt,
-    status: "PENDING",
-    updated_at: new Date().toISOString()
-  })
-  .eq("id", attempt.id)
-  .eq("status", "CREATING")
-  .select("id")
-  .maybeSingle();
-
-    if (pendingError) {
-      errorLog("Could not save Paxity transaction:", pendingError.code);
+      // Le résultat fournisseur peut être réel malgré une réponse incomplète.
+      // Conserver CREATING pour rapprochement : aucune nouvelle tentative.
       return json({
-        error: "PAXITY_TRANSACTION_SAVE_FAILED",
+        error: "PAYMENT_PROVIDER_RESPONSE_MISSING_TRANSACTION_ID",
         reference,
+        status: "REQUIRES_RECONCILIATION",
+      }, 502);
+    }
+
+    const checkoutUrl = getString(providerResult.redirectUrl);
+
+    let expiresAt: string | null = null;
+    const rawExpiresAt = getString(providerResult.expiresAt);
+
+    if (rawExpiresAt) {
+      const parsedExpiry = new Date(rawExpiresAt);
+
+      if (Number.isNaN(parsedExpiry.getTime())) {
+        errorLog("Paxity returned an invalid expiration date.");
+
+        return json({
+          error: "PAYMENT_PROVIDER_INVALID_EXPIRATION_DATE",
+          reference,
+          status: "REQUIRES_RECONCILIATION",
+        }, 502);
+      }
+
+      expiresAt = parsedExpiry.toISOString();
+    }
+
+    // 5. Finalisation atomique : tentative ET facture dans une seule RPC.
+    // Le webhook reste le seul mécanisme autorisé à confirmer le paiement.
+    const {
+      data: finalizationData,
+      error: finalizationError,
+    } = await admin.rpc("finalize_payment_attempt", {
+      p_attempt_id: attempt.id,
+      p_provider_transaction_id: providerTransactionId,
+      p_checkout_url: checkoutUrl,
+      p_expires_at: expiresAt,
+      p_buyer_phone: buyerPhone,
+      p_buyer_country: countryCode,
+      p_payment_method: paymentMethod,
+    });
+
+    if (finalizationError) {
+      errorLog(
+        "Atomic payment finalization failed:",
+        finalizationError.code,
+      );
+
+      return json({
+        error: "PAYMENT_FINALIZATION_REQUIRES_RECONCILIATION",
+        reference,
+        status: "REQUIRES_RECONCILIATION",
       }, 500);
     }
 
-    if (!pendingAttempt) {
-      return json({
-        error: "PAYMENT_ATTEMPT_STATE_CHANGED",
-        reference,
-      }, 409);
-    }
+    if (!isObject(finalizationData)) {
+      errorLog("Finalization RPC returned an invalid response.");
 
-    // 5. Mettre à jour les informations de la facture.
-    // Le statut reste PENDING : seule la notification fournisseur validée
-    // par le webhook pourra marquer la facture COMPLETED.
-    const { data: updatedEscrow, error: escrowUpdateError } = await admin
-      .from("escrow")
-      .update({
-        buyer_phone: buyerPhone,
-        buyer_country: countryCode,
-        payment_method: paymentMethod,
-        channel: "PAXITY",
-        status: "PENDING",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", escrow.id)
-      .in("status", ["PENDING", "FAILED", "EXPIRED"])
-      .select("id")
-      .maybeSingle();
-
-    if (escrowUpdateError) {
-      errorLog("Escrow metadata update failed:", escrowUpdateError.code);
       return json({
-        error: "PAYMENT_METADATA_SAVE_FAILED",
+        error: "INVALID_FINALIZATION_RESPONSE",
         reference,
-        status: "PENDING",
+        status: "REQUIRES_RECONCILIATION",
       }, 500);
     }
 
-    if (!updatedEscrow) {
-      // La tentative fournisseur est conservée PENDING pour permettre
-      // au webhook de la rapprocher, mais aucun succès n'est annoncé.
+    const finalizationResult = finalizationData.result;
+
+    if (finalizationResult === "ALREADY_SUCCEEDED") {
+      // Le webhook a déjà confirmé le paiement.
       return json({
-        error: "PAYMENT_STATE_CHANGED",
+        status: "SUCCEEDED",
         reference,
-        status: "PENDING",
+        provider_transaction_id: providerTransactionId,
+        message: "Le paiement a déjà été confirmé.",
+      }, 200);
+    }
+
+    if (finalizationResult === "PROVIDER_TRANSACTION_ID_CONFLICT") {
+      errorLog(
+        "Paxity provider transaction identifier conflict.",
+        reference,
+      );
+
+      return json({
+        error: "PROVIDER_TRANSACTION_ID_CONFLICT",
+        reference,
+        status: "REQUIRES_RECONCILIATION",
+        message:
+          "Un conflit d'identifiant fournisseur nécessite une vérification.",
       }, 409);
     }
 
+    if (finalizationResult !== "FINALIZED") {
+      errorLog(
+        "Payment finalization returned:",
+        typeof finalizationResult === "string" ? finalizationResult : "UNKNOWN",
+      );
 
-return json({
-  status: "PENDING",
-  reference,
-  provider_transaction_id: providerTransactionId,
-  redirect_url: checkoutUrl,
-  expires_at: expiresAt,
-  payment_method: paymentMethod,
-  country: countryCode,
-  message: "Transaction transmise à Paxity. En attente de confirmation du paiement."
-}, 200);
+      return json({
+        error: "PAYMENT_FINALIZATION_REQUIRES_RECONCILIATION",
+        reason: finalizationResult ?? "UNKNOWN",
+        reference,
+        status: "REQUIRES_RECONCILIATION",
+      }, 409);
+    }
 
+    return json({
+      status: "PENDING",
+      reference,
+      provider_transaction_id: providerTransactionId,
+      redirect_url: checkoutUrl,
+      expires_at: expiresAt,
+      payment_method: paymentMethod,
+      country: countryCode,
+      message:
+        "Demande de paiement créée. En attente de confirmation du paiement.",
+    }, 200);
   } catch (error) {
     console.error("Unexpected initiate-escrow-payment error:", error);
     return json({ error: "INTERNAL_SERVER_ERROR" }, 500);

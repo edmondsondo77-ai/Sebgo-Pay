@@ -12,6 +12,9 @@ class TerminalNumericKeypad extends StatelessWidget {
   final bool isLoading;
   final ValueChanged<String> onPressKey;
 
+  static const Color _primaryBlue = Color(0xFF0061FF);
+  static const Color _darkSurface = Color(0xFF1E293B);
+
   @override
   Widget build(BuildContext context) {
     return GridView.builder(
@@ -19,8 +22,8 @@ class TerminalNumericKeypad extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
         childAspectRatio: 1.7,
       ),
       itemCount: 12,
@@ -28,14 +31,15 @@ class TerminalNumericKeypad extends StatelessWidget {
         if (index == 9) {
           return _buildKey(
             onTap: isLoading ? null : () => onPressKey('C'),
-            color: Colors.red.withValues(
-              alpha: isDark ? 0.15 : 0.08,
-            ),
+            backgroundColor:
+                isDark ? const Color(0xFF45252C) : const Color(0xFFFEECEC),
+            borderColor:
+                isDark ? const Color(0xFF71333C) : const Color(0xFFFECACA),
             child: const Text(
               'C',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
                 color: Colors.redAccent,
               ),
             ),
@@ -45,11 +49,14 @@ class TerminalNumericKeypad extends StatelessWidget {
         if (index == 11) {
           return _buildKey(
             onTap: isLoading ? null : () => onPressKey('X'),
-            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F3F5),
-            child: Icon(
+            backgroundColor:
+                isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEAF2FF),
+            borderColor:
+                isDark ? const Color(0xFF294B78) : const Color(0xFFD5E5FF),
+            child: const Icon(
               Icons.backspace_outlined,
-              color: isDark ? Colors.white70 : Colors.grey.shade700,
-              size: 18,
+              color: _primaryBlue,
+              size: 20,
             ),
           );
         }
@@ -58,12 +65,14 @@ class TerminalNumericKeypad extends StatelessWidget {
 
         return _buildKey(
           onTap: isLoading ? null : () => onPressKey(currentKey),
-          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F3F5),
+          backgroundColor: isDark ? _darkSurface : const Color(0xFFFFFFFF),
+          borderColor:
+              isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
           child: Text(
             currentKey,
             style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
               color: isDark ? Colors.white : const Color(0xFF0F172A),
             ),
           ),
@@ -74,16 +83,34 @@ class TerminalNumericKeypad extends StatelessWidget {
 
   Widget _buildKey({
     required VoidCallback? onTap,
-    required Color color,
+    required Color backgroundColor,
+    required Color borderColor,
     required Widget child,
   }) {
     return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(10),
+      color: backgroundColor,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Center(child: child),
+        borderRadius: BorderRadius.circular(14),
+        splashColor: _primaryBlue.withValues(alpha: 0.12),
+        highlightColor: _primaryBlue.withValues(alpha: 0.06),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+            boxShadow: isDark
+                ? const []
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.035),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+          ),
+          child: Center(child: child),
+        ),
       ),
     );
   }

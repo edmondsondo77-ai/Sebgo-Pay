@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:sebgo_pay/features/auth/domain/usecase/check_onboarding_status_usecase.dart';
+import 'package:sebgo_pay/features/auth/domain/usecase/get_my_merchant_onboarding_request_usecase.dart';
+import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/complete_merchant_onboarding_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/get_current_user_role_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/sign_out_usecase.dart';
@@ -13,6 +15,9 @@ import 'package:sebgo_pay/features/auth/domain/usecase/check_merchant_access_use
 
 class MockCheckOnboardingStatusUseCase extends Mock
     implements CheckOnboardingStatusUseCase {}
+
+class MockGetMyMerchantOnboardingRequestUseCase extends Mock
+    implements GetMyMerchantOnboardingRequestUseCase {}
 
 class MockVerifyAccountPinUseCase extends Mock
     implements VerifyAccountPinUseCase {}
@@ -30,6 +35,7 @@ class MockCheckMerchantAccessUseCase extends Mock
 
 void main() {
   late MockCheckOnboardingStatusUseCase checkOnboarding;
+  late MockGetMyMerchantOnboardingRequestUseCase getMyRequest;
   late MockVerifyAccountPinUseCase verifyPin;
   late MockCompleteMerchantOnboardingUseCase completeOnboarding;
   late MockGetCurrentUserRoleUseCase getCurrentUserRole;
@@ -39,6 +45,7 @@ void main() {
 
   setUp(() {
     checkOnboarding = MockCheckOnboardingStatusUseCase();
+    getMyRequest = MockGetMyMerchantOnboardingRequestUseCase();
     verifyPin = MockVerifyAccountPinUseCase();
     completeOnboarding = MockCompleteMerchantOnboardingUseCase();
     getCurrentUserRole = MockGetCurrentUserRoleUseCase();
@@ -47,6 +54,7 @@ void main() {
 
     controller = MerchantOnboardingController(
       checkOnboardingStatusUseCase: checkOnboarding,
+      getMyMerchantOnboardingRequestUseCase: getMyRequest,
       verifyAccountPinUseCase: verifyPin,
       completeMerchantOnboardingUseCase: completeOnboarding,
       getCurrentUserRoleUseCase: getCurrentUserRole,
@@ -56,8 +64,35 @@ void main() {
   });
 
   group('MerchantOnboardingController', () {
+    test('retourne le dossier personnel de l’utilisateur connecté', () async {
+      final request = MerchantOnboardingRequest(
+        requestId: 'request-001',
+        businessName: 'Boutique',
+        businessType: 'Commerce',
+        requestStatus: 'PENDING',
+        submittedAt: DateTime.utc(2026, 12, 11),
+      );
+
+      when(() => getMyRequest()).thenAnswer((_) async => request);
+
+      final result = await controller.getMyMerchantOnboardingRequest();
+
+      expect(result, same(request));
+
+      verify(() => getMyRequest()).called(1);
+      verifyNoMoreInteractions(getMyRequest);
+    });
+
+    test('retourne null si aucun dossier personnel existe', () async {
+      when(() => getMyRequest()).thenAnswer((_) async => null);
+
+      expect(await controller.getMyMerchantOnboardingRequest(), isNull);
+
+      verify(() => getMyRequest()).called(1);
+      verifyNoMoreInteractions(getMyRequest);
+    });
     group('checkMerchantAccess', () {
-      test('retourne authenticated lorsque le compte est autorisé', () async {
+      test('retourne authenticated lorsque le compte est autorisÃ©', () async {
         when(
           () => checkMerchantAccess(),
         ).thenAnswer((_) async => MerchantAccessState.authenticated);
@@ -70,7 +105,7 @@ void main() {
         verifyNoMoreInteractions(checkMerchantAccess);
       });
 
-      test('retourne inactive lorsque le compte est désactivé', () async {
+      test('retourne inactive lorsque le compte est dÃ©sactivÃ©', () async {
         when(
           () => checkMerchantAccess(),
         ).thenAnswer((_) async => MerchantAccessState.inactive);
@@ -83,8 +118,8 @@ void main() {
         verifyNoMoreInteractions(checkMerchantAccess);
       });
 
-      test('propage les erreurs du contrôle d’accès', () async {
-        final failure = Exception('Erreur de contrôle d’accès');
+      test('propage les erreurs du contrÃ´le dâ€™accÃ¨s', () async {
+        final failure = Exception('Erreur de contrÃ´le dâ€™accÃ¨s');
 
         when(
           () => checkMerchantAccess(),
@@ -102,7 +137,7 @@ void main() {
       });
     });
     group('isMerchantOnboardingComplete', () {
-      test('retourne true lorsque l onboarding est approuvé', () async {
+      test('retourne true lorsque l onboarding est approuvÃ©', () async {
         when(
           () => checkOnboarding(),
         ).thenAnswer((_) async => true);
@@ -130,7 +165,7 @@ void main() {
       });
 
       test('propage les erreurs du Use Case', () async {
-        final failure = Exception('Erreur de vérification onboarding');
+        final failure = Exception('Erreur de vÃ©rification onboarding');
 
         when(
           () => checkOnboarding(),
@@ -149,7 +184,7 @@ void main() {
     });
 
     group('getCurrentUserRole', () {
-      test('retourne merchant lorsque le rôle est marchand', () async {
+      test('retourne merchant lorsque le rÃ´le est marchand', () async {
         when(
           () => getCurrentUserRole(),
         ).thenAnswer((_) async => 'merchant');
@@ -162,7 +197,7 @@ void main() {
         verifyNoMoreInteractions(getCurrentUserRole);
       });
 
-      test('retourne null lorsque le rôle est absent', () async {
+      test('retourne null lorsque le rÃ´le est absent', () async {
         when(
           () => getCurrentUserRole(),
         ).thenAnswer((_) async => null);
@@ -175,8 +210,8 @@ void main() {
         verifyNoMoreInteractions(getCurrentUserRole);
       });
 
-      test('propage les erreurs de récupération du rôle', () async {
-        final failure = Exception('Erreur de récupération du rôle');
+      test('propage les erreurs de rÃ©cupÃ©ration du rÃ´le', () async {
+        final failure = Exception('Erreur de rÃ©cupÃ©ration du rÃ´le');
 
         when(
           () => getCurrentUserRole(),
@@ -208,7 +243,7 @@ void main() {
         verifyNoMoreInteractions(verifyPin);
       });
 
-      test('retourne false lorsque le PIN est refusé', () async {
+      test('retourne false lorsque le PIN est refusÃ©', () async {
         when(
           () => verifyPin(pin: '0000'),
         ).thenAnswer((_) async => false);
@@ -221,8 +256,8 @@ void main() {
         verifyNoMoreInteractions(verifyPin);
       });
 
-      test('propage les erreurs de vérification du PIN', () async {
-        final failure = Exception('Erreur de vérification PIN');
+      test('propage les erreurs de vÃ©rification du PIN', () async {
+        final failure = Exception('Erreur de vÃ©rification PIN');
 
         when(
           () => verifyPin(pin: '4826'),
@@ -301,7 +336,8 @@ void main() {
         verifyNoMoreInteractions(completeOnboarding);
       });
 
-      test('retourne l identifiant de demande sans modifier le rôle', () async {
+      test('retourne l identifiant de demande sans modifier le rÃ´le',
+          () async {
         when(
           () => completeOnboarding(
             businessName: 'Boutique Awa',
@@ -376,7 +412,7 @@ void main() {
     });
 
     group('signOut', () {
-      test('délègue correctement la déconnexion au Use Case', () async {
+      test('dÃ©lÃ¨gue correctement la dÃ©connexion au Use Case', () async {
         when(
           () => signOut(),
         ).thenAnswer((_) async {});
@@ -387,8 +423,8 @@ void main() {
         verifyNoMoreInteractions(signOut);
       });
 
-      test('propage les erreurs de déconnexion', () async {
-        final failure = Exception('Erreur de déconnexion');
+      test('propage les erreurs de dÃ©connexion', () async {
+        final failure = Exception('Erreur de dÃ©connexion');
 
         when(
           () => signOut(),

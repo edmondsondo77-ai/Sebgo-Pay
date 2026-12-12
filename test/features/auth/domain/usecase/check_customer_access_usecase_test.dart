@@ -227,7 +227,7 @@ void main() {
 
       final result = await useCase();
 
-      expect(result, CustomerAccessState.authenticated);
+      expect(result, CustomerAccessState.merchantAuthenticated);
 
       verifyInOrder([
         () => sessionRepository.hasActiveSession(),
@@ -259,7 +259,7 @@ void main() {
 
       final result = await useCase();
 
-      expect(result, CustomerAccessState.authenticated);
+      expect(result, CustomerAccessState.merchantAuthenticated);
 
       verifyInOrder([
         () => sessionRepository.hasActiveSession(),

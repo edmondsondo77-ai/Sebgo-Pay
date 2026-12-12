@@ -352,7 +352,7 @@ void main() {
     );
 
     testWidgets(
-      'refuse un compte marchand dans le parcours client',
+      'refuse un compte marchand dans le parcours client et ferme sa session',
       (tester) async {
         await reachOtp(tester);
 
@@ -371,21 +371,62 @@ void main() {
           () => auth.getCurrentUserRole(),
         ).thenAnswer((_) async => 'merchant');
 
+        when(
+          () => auth.signOut(),
+        ).thenAnswer((_) async {});
+
         await verifyCustomerOtp(tester);
 
         expect(
           find.textContaining('compte marchand'),
           findsOneWidget,
         );
-
-        verifyNever(
-          () => auth.hasAccountPinConfigured(),
-        );
-
         expect(refreshCount, 0);
+
+        verify(() => auth.signOut()).called(1);
+        verifyNever(() => auth.hasAccountPinConfigured());
+        verifyNever(() => customer.getCurrentCustomerProfile());
       },
     );
 
+    testWidgets(
+      'refuse un compte marchand lorsque la déconnexion échoue',
+      (tester) async {
+        await reachOtp(tester);
+
+        when(
+          () => auth.verifyOtp(
+            phone: '+22670000000',
+            token: '123456',
+          ),
+        ).thenAnswer((_) async => true);
+
+        when(
+          () => auth.hasActiveSession(),
+        ).thenAnswer((_) async => true);
+
+        when(
+          () => auth.getCurrentUserRole(),
+        ).thenAnswer((_) async => 'merchant');
+
+        when(
+          () => auth.signOut(),
+        ).thenThrow(Exception('Erreur de déconnexion simulée'));
+
+        await verifyCustomerOtp(tester);
+
+        expect(
+          find.textContaining('compte marchand'),
+          findsOneWidget,
+        );
+        expect(refreshCount, 0);
+        expect(merchantNavigationCount, 0);
+
+        verify(() => auth.signOut()).called(1);
+        verifyNever(() => auth.hasAccountPinConfigured());
+        verifyNever(() => customer.getCurrentCustomerProfile());
+      },
+    );
     testWidgets(
       'un client déjà muni de PIN actualise les accès',
       (tester) async {

@@ -46,13 +46,13 @@ class TerminalTransactionModel {
     final alreadyExists = response['already_exists'];
     final paymentToken = response['payment_token'];
 
-    if (transactionId is! String || transactionId.isEmpty) {
+    if (transactionId is! String || transactionId.trim().isEmpty) {
       throw const FormatException(
         'Identifiant de transaction absent ou invalide.',
       );
     }
 
-    if (status is! String || status.isEmpty) {
+    if (status is! String || status.trim().isEmpty) {
       throw const FormatException(
         'Statut de transaction absent ou invalide.',
       );
@@ -71,8 +71,8 @@ class TerminalTransactionModel {
     }
 
     return TerminalTransactionResult(
-      transactionId: transactionId,
-      status: status,
+      transactionId: transactionId.trim(),
+      status: status.trim(),
       paymentToken: paymentToken as String?,
       alreadyExists: alreadyExists,
     );

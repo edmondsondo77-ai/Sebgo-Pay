@@ -14,6 +14,8 @@ class OtpInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return TextField(
       controller: controller,
       keyboardType: TextInputType.number,
@@ -21,13 +23,19 @@ class OtpInput extends StatelessWidget {
       autofillHints: const [AutofillHints.oneTimeCode],
       maxLength: 6,
       textAlign: TextAlign.center,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      style: const TextStyle(
-        fontSize: 28,
-        letterSpacing: 12,
-        fontWeight: FontWeight.bold,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+      ],
+      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+            fontSize: 28,
+            letterSpacing: 12,
+            fontWeight: FontWeight.w700,
+            color: colorScheme.onSurface,
+          ),
+      decoration: decoration.copyWith(
+        counterText: '',
+        hintText: '......',
       ),
-      decoration: decoration.copyWith(counterText: '', hintText: '......'),
     );
   }
 }

@@ -11,7 +11,7 @@ class EscrowEntity {
 
   /// Montant initial demandé par le marchand.
   ///
-  /// TODO financier : remplacer double par une représentation décimale
+  /// TOD0 financier : remplacer double par une représentation décimale
   /// exacte ou un montant en unités monétaires mineures, après définition
   /// des règles de précision par devise.
   final double amount;

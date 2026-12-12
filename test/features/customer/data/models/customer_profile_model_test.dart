@@ -86,6 +86,16 @@ void main() {
       );
     });
 
+    test('rejette une valeur de type incorrect', () {
+      expect(
+        () => CustomerProfileModel.fromMap({
+          'full_name': 123,
+          'country_code': 'BF',
+          'currency': 'XOF',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
     test('convertit correctement le modèle avec toMap', () {
       const model = CustomerProfileModel(
         fullName: 'Edmond Sondo',

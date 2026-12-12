@@ -165,5 +165,43 @@ void main() {
         throwsA(isA<ServerException>()),
       );
     });
+
+    test('convertit une erreur PostgREST en ServerException', () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+        httpClient: MockClient((request) async {
+          return http.Response(
+            jsonEncode({
+              'code': '42501',
+              'message': 'permission denied',
+              'details': null,
+              'hint': null,
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+
+      final dataSource = MerchantOnboardingRemoteDataSource(client);
+
+      await expectLater(
+        dataSource.completeMerchantOnboarding(
+          businessName: 'SebGo Boutique',
+          businessType: 'Commerce',
+        ),
+        throwsA(
+          isA<ServerException>()
+              .having((error) => error.code, 'code', '42501')
+              .having(
+                (error) => error.message,
+                'message',
+                'permission denied',
+              ),
+        ),
+      );
+    });
   });
 }

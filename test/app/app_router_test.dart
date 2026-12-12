@@ -4,8 +4,6 @@ import 'package:material_ui/material_ui.dart' hide ThemeMode;
 import 'package:material_ui/material_ui.dart' as material_ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sebgo_pay/app/app_router.dart';
 import 'package:sebgo_pay/features/auth/domain/entities/merchant_access_state.dart';
@@ -16,6 +14,8 @@ import 'package:sebgo_pay/features/escrow/presentation/screens/escrow_payment_sc
 import 'package:sebgo_pay/features/terminal/domain/usecase/process_terminal_action_usecase.dart';
 import 'package:sebgo_pay/features/terminal/presentation/controllers/merchant_terminal_controller.dart';
 import 'package:sebgo_pay/features/terminal/domain/services/contact_picker.dart';
+import 'package:sebgo_pay/features/terminal/domain/services/invoice_sharer.dart';
+import 'package:sebgo_pay/features/terminal/presentation/navigation/terminal_navigator.dart';
 
 class MockBuildContext extends Mock implements BuildContext {}
 
@@ -26,6 +26,10 @@ class MockProcessTerminalActionUsecase extends Mock
     implements ProcessTerminalActionUsecase {}
 
 class MockContactPicker extends Mock implements ContactPicker {}
+
+class MockInvoiceSharer extends Mock implements InvoiceSharer {}
+
+class MockTerminalNavigator extends Mock implements TerminalNavigator {}
 
 class MockEscrowPaymentController extends Mock
     implements EscrowPaymentController {}
@@ -41,6 +45,8 @@ Map<String, WidgetBuilder> buildRoutes({
     currentMode: material_ui.ThemeMode.light,
     processActionUsecase: MockProcessTerminalActionUsecase(),
     contactPicker: MockContactPicker(),
+    invoiceSharer: MockInvoiceSharer(),
+    terminalNavigator: MockTerminalNavigator(),
     validateRecipientPhoneUseCase: ValidateRecipientPhoneUseCase(
       router: PhoneNumberRouterImpl(),
     ),
@@ -48,21 +54,12 @@ Map<String, WidgetBuilder> buildRoutes({
     merchantAccessState: accessState,
     isTerminalUnlocked: unlocked,
     onUnlocked: () {},
+    isSessionValid: () => true,
     onSignedOut: () {},
   );
 }
 
 void main() {
-  setUpAll(() async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    SharedPreferences.setMockInitialValues({});
-
-    await Supabase.initialize(
-      url: 'https://example.supabase.co',
-      publishableKey: 'test-publishable-key',
-    );
-  });
-
   late MockBuildContext context;
 
   setUp(() {
@@ -70,7 +67,9 @@ void main() {
   });
 
   group('AppRouter - route /terminal', () {
-    test('refuse lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢accÃƒÆ’Ã‚Â¨s si merchantId est null', () {
+    test(
+        'refuse lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢accÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s si merchantId est null',
+        () {
       final routes = buildRoutes(merchantId: null);
 
       final widget = routes['/terminal']!(context);
@@ -78,7 +77,9 @@ void main() {
       expect(widget, isA<material_ui.Scaffold>());
     });
 
-    test('refuse lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢accÃƒÆ’Ã‚Â¨s si merchantId est vide', () {
+    test(
+        'refuse lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢accÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s si merchantId est vide',
+        () {
       final routes = buildRoutes(merchantId: '');
 
       final widget = routes['/terminal']!(context);
@@ -90,7 +91,7 @@ void main() {
       if (state == MerchantAccessState.authenticated) continue;
 
       test(
-          'refuse lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢accÃƒÆ’Ã‚Â¨s avec lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã‚Â©tat $state',
+          'refuse lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢accÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s avec lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tat $state',
           () {
         final routes = buildRoutes(accessState: state);
 
@@ -100,7 +101,8 @@ void main() {
       });
     }
 
-    test('affiche PinLockScreen si le terminal est verrouillÃƒÆ’Ã‚Â©', () {
+    test('affiche PinLockScreen si le terminal est verrouillÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
+        () {
       final routes = buildRoutes(unlocked: false);
 
       final widget = routes['/terminal']!(context);
@@ -109,17 +111,18 @@ void main() {
     });
 
     test(
-        'ouvre MerchantTerminalController si le terminal est dÃƒÆ’Ã‚Â©verrouillÃƒÆ’Ã‚Â©',
+        'ouvre MerchantTerminalController si le terminal est dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©verrouillÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
         () {
       final routes = buildRoutes(unlocked: true);
 
       final widget = routes['/terminal']!(context);
 
       expect(widget, isA<MerchantTerminalController>());
-      expect(
-        (widget as MerchantTerminalController).merchantId,
-        'merchant-123',
-      );
+      final terminal = widget as MerchantTerminalController;
+
+      expect(terminal.merchantId, 'merchant-123');
+      expect(terminal.invoiceSharer, isA<MockInvoiceSharer>());
+      expect(terminal.terminalNavigator, isA<MockTerminalNavigator>());
     });
   });
 
@@ -148,7 +151,7 @@ void main() {
       expect(result, isNull);
     });
 
-    test('retourne null pour une route diffÃƒÆ’Ã‚Â©rente de pay', () {
+    test('retourne null pour une route diffÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©rente de pay', () {
       final result = AppRouter.getPaymentToken(
         Uri.parse('/other/token-123'),
       );
@@ -166,7 +169,7 @@ void main() {
   });
 
   group('AppRouter - route dynamique de paiement', () {
-    test('crée une route de paiement avec le contrôleur injecté', () {
+    test('crÃ©e une route de paiement avec le contrÃ´leur injectÃ©', () {
       final controller = MockEscrowPaymentController();
       var factoryCalls = 0;
 
@@ -183,7 +186,7 @@ void main() {
       expect(factoryCalls, 1);
     });
 
-    test('ne crée pas de contrôleur pour une route invalide', () {
+    test('ne crÃ©e pas de contrÃ´leur pour une route invalide', () {
       var factoryCalls = 0;
 
       final route = AppRouter.onGenerateRoute(
@@ -198,7 +201,7 @@ void main() {
       expect(factoryCalls, 0);
     });
 
-    test('transmet correctement les données à EscrowPaymentScreen', () {
+    test('transmet correctement les donnÃ©es Ã  EscrowPaymentScreen', () {
       final controller = MockEscrowPaymentController();
 
       final route = AppRouter.onGenerateRoute(
@@ -237,9 +240,12 @@ void main() {
       });
     }
 
-    test('cree automatiquement le controleur Escrow sans factory injectee', () {
+    test('cree le controleur Escrow avec la factory injectee', () {
+      final controller = MockEscrowPaymentController();
+
       final route = AppRouter.onGenerateRoute(
         const RouteSettings(name: '/pay/token-auto-123'),
+        createEscrowController: () => controller,
       );
 
       expect(route, isA<MaterialPageRoute<void>>());
@@ -252,10 +258,8 @@ void main() {
       final paymentScreen = screen as EscrowPaymentScreen;
 
       expect(paymentScreen.paymentToken, 'token-auto-123');
-      expect(paymentScreen.controller, isA<EscrowPaymentController>());
+      expect(paymentScreen.controller, same(controller));
       expect(paymentScreen.ownsController, isTrue);
-
-      paymentScreen.controller.dispose();
     });
   });
 }

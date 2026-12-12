@@ -88,65 +88,177 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // Fond noir pour une intégration visuelle fluide avec le flux caméra plein écran
       backgroundColor: Colors.black,
       body: Stack(
+        fit: StackFit.expand,
         children: [
-          // Couche 1 (Arrière-plan) : Flux vidéo en direct de la caméra
+          // Flux vidéo de la caméra.
           MobileScanner(
             controller: _scannerController,
             onDetect: _onDetect,
           ),
 
-          // Couche 2 (Centre) : Viseur graphique guidant l'utilisateur pour aligner le QR code
-          Center(
-            child: Container(
-              width: 280,
-              height: 280,
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: const Color(0xFF0061FF), // Bleu signature SebGo Pay
-                  width: 3,
-                ),
-                borderRadius: BorderRadius.circular(24),
-              ),
-            ),
-          ),
-
-          // Couche 3 (Haut-Gauche) : Bouton de retour sécurisé dans la zone visible (SafeArea)
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: CircleAvatar(
-                  backgroundColor: Colors
-                      .black54, // Fond semi-transparent pour la lisibilité
-                  child: IconButton(
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new,
-                      color: Colors.white,
-                    ),
-                    // Ferme simplement l'écran sans renvoyer de résultat (retourne null)
-                    onPressed: () => Navigator.pop(context),
+          // Assombrit légèrement les zones extérieures au viseur.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.62),
+                      Colors.transparent,
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.78),
+                    ],
+                    stops: const [0.0, 0.25, 0.58, 1.0],
                   ),
                 ),
               ),
             ),
           ),
 
-          // Couche 4 (Bas) : Instruction textuelle claire pour accompagner l'utilisateur
-          const Positioned(
-            bottom: 60,
-            left: 32,
-            right: 32,
-            child: Text(
-              'Scannez le QR personnel du commerçant',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
+          // Viseur central adaptatif.
+          Center(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final frameSize = constraints.maxWidth < 360 ? 240.0 : 270.0;
+
+                return Container(
+                  width: frameSize,
+                  height: frameSize,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: const Color(0xFF0061FF),
+                      width: 3,
+                    ),
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0061FF).withValues(alpha: 0.22),
+                        blurRadius: 24,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: Colors.white70,
+                      size: 52,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // En-tête et navigation.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 20, 12),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 23,
+                      backgroundColor: Colors.white.withValues(alpha: 0.13),
+                      child: IconButton(
+                        tooltip: 'Retour',
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new,
+                          color: Colors.white,
+                          size: 19,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Scanner un QR marchand',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Paiement sécurisé avec SebGo Pay',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Instructions de scan.
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 18,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF111827).withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.qr_code_2_rounded,
+                        color: Color(0xFF0061FF),
+                        size: 30,
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'Scannez le QR personnel du commerçant',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Placez le QR code dans le cadre pour le détecter.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

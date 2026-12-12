@@ -9,18 +9,18 @@ class CustomerProfileModel extends CustomerProfile {
   });
 
   factory CustomerProfileModel.fromMap(Map<String, dynamic> map) {
-    final fullName = map['full_name'] as String?;
-    final countryCode = map['country_code'] as String?;
-    final currency = map['currency'] as String?;
+    final fullName = map['full_name'];
+    final countryCode = map['country_code'];
+    final currency = map['currency'];
 
-    if (fullName == null ||
+    if (fullName is! String ||
         fullName.trim().isEmpty ||
-        countryCode == null ||
+        countryCode is! String ||
         countryCode.trim().isEmpty ||
-        currency == null ||
+        currency is! String ||
         currency.trim().isEmpty) {
       throw const FormatException(
-        'Les informations du profil client sont absentes ou incomplètes.',
+        'Les informations du profil client sont absentes, invalides ou incomplètes.',
       );
     }
 

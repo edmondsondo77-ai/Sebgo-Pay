@@ -26,22 +26,42 @@ class TerminalAmountDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final formattedAmount = _formatDisplay(amount);
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'MONTANT DE LA TRANSACTION',
+          textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,
             letterSpacing: 1.1,
-            color: isDark ? Colors.white54 : Colors.grey.shade500,
-            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white54 : Colors.grey.shade600,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Container(
+          height: 76,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          height: 48,
           alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFFFFFFF),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+            boxShadow: isDark
+                ? const []
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                      blurRadius: 16,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+          ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
@@ -50,10 +70,12 @@ class TerminalAmountDisplay extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Text(
-                  _formatDisplay(amount),
+                  formattedAmount,
                   style: TextStyle(
+                    // Contrat conservé : le test du contrôleur
+                    // identifie le montant grâce à cette taille.
                     fontSize: 34,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w800,
                     color: isDark ? Colors.white : const Color(0xFF0F172A),
                   ),
                 ),
@@ -62,7 +84,7 @@ class TerminalAmountDisplay extends StatelessWidget {
                   currency,
                   style: const TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                     color: _primaryBlue,
                   ),
                 ),

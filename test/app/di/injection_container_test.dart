@@ -2,7 +2,7 @@ import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_ph
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:sebgo_pay/core/di/injection_container.dart';
+import 'package:sebgo_pay/app/di/injection_container.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
@@ -10,6 +10,8 @@ import 'package:sebgo_pay/features/auth/domain/usecase/check_customer_access_use
 import 'package:sebgo_pay/features/auth/domain/usecase/check_merchant_access_usecase.dart';
 import 'package:sebgo_pay/features/terminal/domain/usecase/process_terminal_action_usecase.dart';
 import 'package:sebgo_pay/features/escrow/presentation/controllers/escrow_payment_controller.dart';
+import 'package:sebgo_pay/features/admin/presentation/controllers/admin_controller.dart';
+import 'package:sebgo_pay/features/admin/domain/usecases/check_admin_access_usecase.dart';
 
 void main() {
   late SupabaseClient client;
@@ -78,6 +80,19 @@ void main() {
         container.createEscrowPaymentController(),
         isA<EscrowPaymentController>(),
       );
+    });
+
+    test('cree le use case de verification administrateur', () {
+      expect(
+        container.createAdminAccessUseCase(),
+        isA<CheckAdminAccessUseCase>(),
+      );
+    });
+
+    test('cree le controleur administrateur', () {
+      final controller = container.createAdminController();
+      expect(controller, isA<AdminController>());
+      controller.dispose();
     });
 
     test('retourne null sans marchand connecte', () {

@@ -76,10 +76,20 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
 
     final summaryContent = Container(
       width: double.infinity,
-      padding: EdgeInsets.all(isCompact ? 16 : 24),
+      padding: EdgeInsets.all(isCompact ? 18 : 24),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -88,55 +98,69 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
           if (!isDesktop)
             Center(
               child: Container(
-                width: 36,
+                width: 38,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 20),
+                margin: const EdgeInsets.only(bottom: 22),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
             ),
 
-          // En-tête adaptatif : le titre peut revenir à la ligne.
+          // En-tête de confirmation.
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0061FF).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
+                  color: const Color(0xFF0061FF).withValues(alpha: 0.09),
+                  borderRadius: BorderRadius.circular(15),
                 ),
                 child: const Icon(
                   Icons.shield_rounded,
                   color: Color(0xFF0061FF),
-                  size: 24,
+                  size: 25,
                 ),
               ),
               const SizedBox(width: 12),
               const Expanded(
-                child: Text(
-                  'Confirmation du transfert',
-                  softWrap: true,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1F2937),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Confirmation du transfert',
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Vérifiez les informations avant de continuer.',
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
 
-          // Détails du transfert.
+          // Informations du transfert.
           Container(
             width: double.infinity,
-            padding: EdgeInsets.all(isCompact ? 12 : 18),
+            padding: EdgeInsets.all(isCompact ? 14 : 18),
             decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(16),
+              color: const Color(0xFFF7F9FC),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: const Color(0xFFE2E8F0),
               ),
@@ -148,16 +172,16 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                   routingResult.formattedPhone,
                 ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1),
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                 ),
                 _buildSummaryRow(
                   'Montant',
                   '${widget.amount.toStringAsFixed(0)} XOF',
                 ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1),
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                 ),
                 _buildSummaryRow(
                   'Frais de transfert',
@@ -165,8 +189,8 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                   isFree: true,
                 ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1),
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                 ),
                 _buildSummaryRow(
                   'Total à prélever',
@@ -177,9 +201,9 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
             ),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
 
-          // Boutons adaptatifs.
+          // Actions de confirmation.
           Row(
             children: [
               Expanded(
@@ -188,9 +212,9 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
+                      foregroundColor: const Color(0xFF475569),
                       side: const BorderSide(
                         color: Color(0xFFCBD5E1),
-                        width: 1.5,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -201,7 +225,6 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                       'Annuler',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Color(0xFF475569),
                         fontWeight: FontWeight.w600,
                         fontSize: 14,
                       ),
@@ -224,8 +247,6 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                       ),
                     ),
                     onPressed: () {
-                      // Ferme d'abord le récapitulatif, puis retourne
-                      // le résultat typé à l'écran précédent.
                       Navigator.of(context).pop();
                       Navigator.of(context).pop(routingResult);
                     },
@@ -250,6 +271,8 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
       showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(24),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
@@ -267,6 +290,7 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
         builder: (sheetContext) => SafeArea(
           top: false,
           child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
             child: summaryContent,
           ),
         ),
@@ -349,12 +373,20 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: const Color(0xFFF7F9FC),
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF1E293B),
+        backgroundColor: const Color(0xFFF7F9FC),
+        foregroundColor: const Color(0xFF0F172A),
         elevation: 0,
-        title: const SizedBox.shrink(),
+        scrolledUnderElevation: 0,
+        title: const Text(
+          'Envoi d’argent',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0F172A),
+          ),
+        ),
       ),
       body: SafeArea(
         child: LayoutBuilder(
@@ -363,22 +395,25 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
 
             return Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 24,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompact ? 14 : 20,
+                  vertical: 18,
                 ),
                 child: Container(
                   width: double.infinity,
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  padding: EdgeInsets.all(isCompact ? 20 : 32),
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  padding: EdgeInsets.all(isCompact ? 18 : 26),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(
+                      color: const Color(0xFFE8EDF5),
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 20,
-                        offset: const Offset(0, 4),
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.045),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
                       ),
                     ],
                   ),
@@ -386,33 +421,46 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Montant à transférer.
+                      // Montant du transfert.
                       Container(
                         width: double.infinity,
-                        padding: EdgeInsets.all(isCompact ? 12 : 18),
+                        padding: EdgeInsets.all(isCompact ? 15 : 20),
                         decoration: BoxDecoration(
                           color:
-                              const Color(0xFF0061FF).withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(16),
+                              const Color(0xFF0061FF).withValues(alpha: 0.055),
+                          borderRadius: BorderRadius.circular(19),
                           border: Border.all(
                             color:
-                                const Color(0xFF0061FF).withValues(alpha: 0.12),
+                                const Color(0xFF0061FF).withValues(alpha: 0.13),
                           ),
                         ),
                         child: Row(
                           children: [
+                            Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0061FF)
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.account_balance_wallet_rounded,
+                                color: Color(0xFF0061FF),
+                                size: 23,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
                             const Expanded(
                               child: Text(
                                 'Montant à envoyer',
                                 softWrap: true,
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1E293B),
+                                  color: Color(0xFF475569),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             Flexible(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
@@ -433,17 +481,28 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
 
                       const SizedBox(height: 28),
 
+                      // Titre du champ bénéficiaire.
                       const Text(
                         'Numéro Mobile Money',
                         style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1E293B),
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Saisissez le numéro de téléphone du bénéficiaire.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: Color(0xFF64748B),
                         ),
                       ),
 
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
 
+                      // Saisie du numéro.
                       TextField(
                         controller: _phoneController,
                         keyboardType: TextInputType.phone,
@@ -460,71 +519,130 @@ class _P2pRecipientScreenState extends State<P2pRecipientScreen> {
                           color: Color(0xFF0F172A),
                         ),
                         decoration: InputDecoration(
-                          hintText: 'Ex: +226 70 00 00 00',
-                          hintStyle: TextStyle(
-                            color: Colors.grey.shade400,
+                          hintText: 'Ex : +226 70 00 00 00',
+                          hintStyle: const TextStyle(
+                            color: Color(0xFF94A3B8),
                             fontWeight: FontWeight.normal,
+                            fontSize: 14,
                           ),
                           prefixIcon: const Icon(
                             Icons.phone_iphone_rounded,
                             color: Color(0xFF0061FF),
                           ),
                           suffixIcon: _isLoadingContact
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                              ? const Padding(
+                                  padding: EdgeInsets.all(14),
+                                  child: SizedBox(
+                                    width: 19,
+                                    height: 19,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF0061FF),
+                                    ),
                                   ),
                                 )
                               : IconButton(
+                                  tooltip: 'Sélectionner depuis les contacts',
                                   icon: const Icon(
                                     Icons.contacts_rounded,
                                     color: Color(0xFF0061FF),
                                   ),
                                   onPressed: _pickContact,
-                                  tooltip: 'Sélectionner depuis les contacts',
                                 ),
                           filled: true,
                           fillColor: const Color(0xFFF8FAFC),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 17,
+                          ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(15),
                             borderSide: const BorderSide(
                               color: Color(0xFFE2E8F0),
-                              width: 1.5,
+                              width: 1.3,
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(15),
                             borderSide: const BorderSide(
                               color: Color(0xFF0061FF),
-                              width: 2,
+                              width: 1.8,
                             ),
                           ),
                         ),
                       ),
 
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 13),
 
+                      // Sélection des contacts.
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.contacts_outlined,
+                              color: Color(0xFF64748B),
+                              size: 19,
+                            ),
+                            const SizedBox(width: 9),
+                            const Expanded(
+                              child: Text(
+                                'Vous pouvez aussi choisir un contact.',
+                                style: TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              color: Colors.grey.shade400,
+                              size: 13,
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 26),
+
+                      // Bouton de validation.
                       SizedBox(
                         width: double.infinity,
-                        height: 52,
+                        height: 54,
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF0061FF),
                             foregroundColor: Colors.white,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(15),
                             ),
                           ),
                           onPressed: _submitRecipient,
-                          child: const Text(
-                            'Continuer',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Continuer',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              SizedBox(width: 9),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 19,
+                              ),
+                            ],
                           ),
                         ),
                       ),

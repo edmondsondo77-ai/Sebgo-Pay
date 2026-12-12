@@ -66,6 +66,7 @@ void main() {
   Widget buildScreen({
     VoidCallback? onUnlocked,
     VoidCallback? onSignedOut,
+    bool Function()? isSessionValid,
   }) {
     return MaterialApp(
       home: PinLockScreen(
@@ -74,6 +75,7 @@ void main() {
         controller: controller,
         onUnlocked: onUnlocked ?? () {},
         onSignedOut: onSignedOut ?? () {},
+        isSessionValid: isSessionValid,
       ),
       routes: {
         '/terminal': (_) => const Scaffold(
@@ -302,6 +304,35 @@ void main() {
       verifyNever(() => controller.checkMerchantAccess());
     });
 
+    testWidgets(
+      'ignore une déconnexion terminée après invalidation de session',
+      (tester) async {
+        final completer = Completer<void>();
+        var sessionValid = true;
+        var signedOut = false;
+
+        when(() => controller.signOut()).thenAnswer((_) => completer.future);
+
+        await tester.pumpWidget(
+          buildScreen(
+            onSignedOut: () => signedOut = true,
+            isSessionValid: () => sessionValid,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.textContaining('Changer de compte'));
+        await tester.pump();
+
+        sessionValid = false;
+        completer.complete();
+
+        await tester.pumpAndSettle();
+
+        expect(signedOut, isFalse);
+        verify(() => controller.signOut()).called(1);
+      },
+    );
     testWidgets('déconnecte le compte après confirmation', (tester) async {
       var signedOut = false;
 

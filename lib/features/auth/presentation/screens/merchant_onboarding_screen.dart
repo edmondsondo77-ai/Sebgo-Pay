@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:sebgo_pay/core/constants/supported_countries.dart';
 
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
@@ -30,128 +31,8 @@ class MerchantOnboardingScreen extends StatefulWidget {
 }
 
 class _MerchantOnboardingScreenState extends State<MerchantOnboardingScreen> {
-  static const Map<String, Map<String, dynamic>> _supportedCountries = {
-    'BF': {
-      'name': 'Burkina Faso',
-      'dial': '+226',
-      'flag': '🇧🇫',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'CI': {
-      'name': "Côte d'Ivoire",
-      'dial': '+225',
-      'flag': '🇨🇮',
-      'currency': 'XOF',
-      'minLength': 10,
-      'maxLength': 10
-    },
-    'SN': {
-      'name': 'Sénégal',
-      'dial': '+221',
-      'flag': '🇸🇳',
-      'currency': 'XOF',
-      'minLength': 9,
-      'maxLength': 9
-    },
-    'ML': {
-      'name': 'Mali',
-      'dial': '+223',
-      'flag': '🇲🇱',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'BJ': {
-      'name': 'Bénin',
-      'dial': '+229',
-      'flag': '🇧🇯',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'TG': {
-      'name': 'Togo',
-      'dial': '+228',
-      'flag': '🇹🇬',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'NE': {
-      'name': 'Niger',
-      'dial': '+227',
-      'flag': '🇳🇪',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'GW': {
-      'name': 'Guinée-Bissau',
-      'dial': '+245',
-      'flag': '🇬🇼',
-      'currency': 'XOF',
-      'minLength': 7,
-      'maxLength': 7
-    },
-    'GH': {
-      'name': 'Ghana',
-      'dial': '+233',
-      'flag': '🇬🇭',
-      'currency': 'GHS',
-      'minLength': 9,
-      'maxLength': 9
-    },
-    'NG': {
-      'name': 'Nigeria',
-      'dial': '+234',
-      'flag': '🇳🇬',
-      'currency': 'NGN',
-      'minLength': 10,
-      'maxLength': 10
-    },
-    'GN': {
-      'name': 'Guinée',
-      'dial': '+224',
-      'flag': '🇬🇳',
-      'currency': 'GNF',
-      'minLength': 9,
-      'maxLength': 9
-    },
-    'GM': {
-      'name': 'Gambie',
-      'dial': '+220',
-      'flag': '🇬🇲',
-      'currency': 'GMD',
-      'minLength': 7,
-      'maxLength': 7
-    },
-    'LR': {
-      'name': 'Libéria',
-      'dial': '+231',
-      'flag': '🇱🇷',
-      'currency': 'LRD',
-      'minLength': 7,
-      'maxLength': 8
-    },
-    'SL': {
-      'name': 'Sierra Leone',
-      'dial': '+232',
-      'flag': '🇸🇱',
-      'currency': 'SLL',
-      'minLength': 8,
-      'maxLength': 8
-    },
-    'CV': {
-      'name': 'Cap-Vert',
-      'dial': '+238',
-      'flag': '🇨🇻',
-      'currency': 'CVE',
-      'minLength': 7,
-      'maxLength': 7
-    },
-  };
+  static const Map<String, Map<String, dynamic>> _supportedCountries =
+      supportedCountriesForAuth;
 
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();

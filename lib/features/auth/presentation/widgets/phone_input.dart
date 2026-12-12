@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Champ de saisie du numéro de téléphone avec sélecteur de pays délégué à l'écran.
+/// Champ de saisie du numéro de téléphone avec sélecteur de pays.
 class PhoneInput extends StatelessWidget {
   final TextEditingController controller;
   final String countryFlag;
@@ -22,50 +22,87 @@ class PhoneInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD1D5DB), width: 1.5),
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: colorScheme.outlineVariant,
+          width: 1,
+        ),
       ),
       child: Row(
         children: [
-          InkWell(
-            onTap: onCountryTap,
-            child: Row(
-              children: [
-                Text(countryFlag, style: const TextStyle(fontSize: 24)),
-                const SizedBox(width: 8),
-                Text(
-                  dialCode,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: Color(0xFF1677FF),
-                  ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onCountryTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 4,
                 ),
-                const Icon(Icons.keyboard_arrow_down_rounded,
-                    color: Colors.grey),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      countryFlag,
+                      style: const TextStyle(fontSize: 23),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      dialCode,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 10),
-          Container(height: 28, width: 1.5, color: const Color(0xFFD1D5DB)),
+          Container(
+            height: 28,
+            width: 1,
+            color: colorScheme.outlineVariant,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
               controller: controller,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.telephoneNumber],
+              autofillHints: const [
+                AutofillHints.telephoneNumber,
+              ],
               maxLength: maxLength,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+              ],
               onChanged: onChanged,
-              decoration: const InputDecoration(
+              style: Theme.of(context).textTheme.bodyLarge,
+              decoration: InputDecoration(
                 hintText: 'Numéro de téléphone',
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
                 counterText: '',
+                hintStyle: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),
           ),

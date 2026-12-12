@@ -55,7 +55,7 @@ class TerminalTransactionAttemptModel {
     }
 
     final parsedState = TerminalAttemptState.values
-        .where((value) => value.name == state)
+        .where((value) => value.name == state.trim())
         .firstOrNull;
 
     if (parsedState == null) {
@@ -73,15 +73,15 @@ class TerminalTransactionAttemptModel {
 
     return TerminalTransactionAttemptModel(
       TerminalTransactionAttempt(
-        merchantId: merchantId,
-        transactionId: transactionId,
+        merchantId: merchantId.trim(),
+        transactionId: transactionId.trim(),
         amount: amount.toDouble(),
-        currency: currency,
-        actionType: actionType,
-        recipientPhone: recipientPhone as String?,
+        currency: currency.trim(),
+        actionType: actionType.trim(),
+        recipientPhone: (recipientPhone as String?)?.trim(),
         state: parsedState,
-        transactionStatus: transactionStatus as String?,
-        paymentToken: paymentToken as String?,
+        transactionStatus: (transactionStatus as String?)?.trim(),
+        paymentToken: (paymentToken as String?)?.trim(),
         alreadyExists: alreadyExists,
       ),
     );

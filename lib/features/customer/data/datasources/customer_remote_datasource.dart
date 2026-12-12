@@ -49,20 +49,11 @@ class CustomerRemoteDataSource {
         return null;
       }
 
-      final fullName = profile['full_name']?.toString().trim();
-      final countryCode = profile['country_code']?.toString().trim();
-      final currency = profile['currency']?.toString().trim();
-
-      if (fullName == null ||
-          fullName.isEmpty ||
-          countryCode == null ||
-          countryCode.isEmpty ||
-          currency == null ||
-          currency.isEmpty) {
+      try {
+        return CustomerProfileModel.fromMap(profile);
+      } on FormatException {
         return null;
       }
-
-      return CustomerProfileModel.fromMap(profile);
     });
   }
 

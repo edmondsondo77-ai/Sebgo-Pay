@@ -629,5 +629,35 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'ne libère pas le contrôleur appartenant au parent',
+      (tester) async {
+        final repository = FakeEscrowRepository();
+        final controller = createController(repository);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: EscrowPaymentScreen(
+              paymentToken: FakeEscrowRepository.token,
+              controller: controller,
+              ownsController: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        void listener() {}
+
+        // Le contrôleur doit encore accepter des listeners.
+        controller.addListener(listener);
+        controller.removeListener(listener);
+
+        // Le test reste responsable de son nettoyage.
+        controller.dispose();
+      },
+    );
   });
 }

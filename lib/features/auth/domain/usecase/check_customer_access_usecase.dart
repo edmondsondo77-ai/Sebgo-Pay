@@ -45,7 +45,9 @@ class CheckCustomerAccessUseCase {
         return CustomerAccessState.pinSetupRequired;
       }
 
-      return CustomerAccessState.authenticated;
+      return normalizedRole == 'merchant'
+          ? CustomerAccessState.merchantAuthenticated
+          : CustomerAccessState.authenticated;
     } catch (_) {
       return CustomerAccessState.error;
     }

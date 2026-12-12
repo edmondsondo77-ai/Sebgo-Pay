@@ -10,3 +10,6 @@ verify_jwt = false
 
 [functions.paxity-proxy]
 verify_jwt = true
+
+[functions.fake-payment-confirmation]
+verify_jwt = false

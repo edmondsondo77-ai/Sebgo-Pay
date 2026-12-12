@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
 
 import 'package:sebgo_pay/features/auth/data/datasources/merchant_onboarding_remote_datasource.dart';
 import 'package:sebgo_pay/features/auth/data/repositories/merchant_onboarding_repository_impl.dart';
@@ -12,6 +13,7 @@ class FakeMerchantOnboardingRemoteDataSource
   String? registrationNumberReceived;
   String? businessDescriptionReceived;
   Object? errorToThrow;
+  MerchantOnboardingRequest? request;
 
   @override
   Future<bool> isMerchantOnboardingComplete() async {
@@ -34,6 +36,12 @@ class FakeMerchantOnboardingRemoteDataSource
 
     return 'request-id-123';
   }
+
+  @override
+  Future<MerchantOnboardingRequest?> getMyMerchantOnboardingRequest() async {
+    if (errorToThrow != null) throw errorToThrow!;
+    return request;
+  }
 }
 
 void main() {
@@ -45,7 +53,7 @@ void main() {
     repository = MerchantOnboardingRepositoryImpl(dataSource);
   });
 
-  test('transmet la vérification du statut onboarding', () async {
+  test('transmet la vÃ©rification du statut onboarding', () async {
     expect(await repository.isMerchantOnboardingComplete(), false);
 
     dataSource.onboardingComplete = true;
@@ -79,7 +87,7 @@ void main() {
     );
   });
 
-  test('transmet également les informations facultatives', () async {
+  test('transmet Ã©galement les informations facultatives', () async {
     await repository.completeMerchantOnboarding(
       businessName: 'Commerce Test',
       businessType: 'RETAIL',

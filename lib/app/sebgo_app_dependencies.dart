@@ -7,11 +7,15 @@ import 'package:sebgo_pay/features/terminal/domain/usecase/process_terminal_acti
 import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_phone_usecase.dart';
 import 'package:sebgo_pay/features/escrow/presentation/controllers/escrow_payment_controller.dart';
 import 'package:sebgo_pay/features/terminal/domain/services/contact_picker.dart';
+import 'package:sebgo_pay/features/terminal/domain/services/invoice_sharer.dart';
+import 'package:sebgo_pay/features/terminal/presentation/navigation/terminal_navigator.dart';
+import 'package:sebgo_pay/features/admin/presentation/controllers/admin_controller.dart';
+import 'package:sebgo_pay/features/admin/domain/usecases/check_admin_access_usecase.dart';
 
-/// Contrat des dépendances nécessaires à l'application SebGo Pay.
+/// Contrat des dÃ©pendances nÃ©cessaires Ã  l'application SebGo Pay.
 ///
-/// Permet de séparer la composition des dépendances de leur utilisation
-/// et de fournir des implémentations simulées pendant les tests.
+/// Permet de sÃ©parer la composition des dÃ©pendances de leur utilisation
+/// et de fournir des implÃ©mentations simulÃ©es pendant les tests.
 abstract interface class SebGoAppDependencies {
   AuthSessionController createAuthSessionController();
 
@@ -27,9 +31,17 @@ abstract interface class SebGoAppDependencies {
 
   ContactPicker createContactPicker();
 
+  InvoiceSharer createInvoiceSharer();
+
+  TerminalNavigator createTerminalNavigator();
+
   ValidateRecipientPhoneUseCase createValidateRecipientPhoneUseCase();
 
   String? getCurrentMerchantId();
 
   EscrowPaymentController createEscrowPaymentController();
+
+  CheckAdminAccessUseCase createAdminAccessUseCase();
+
+  AdminController createAdminController();
 }

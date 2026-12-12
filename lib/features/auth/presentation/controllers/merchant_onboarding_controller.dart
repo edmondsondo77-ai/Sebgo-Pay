@@ -6,13 +6,18 @@ import 'package:sebgo_pay/features/auth/domain/usecase/complete_merchant_onboard
 import 'package:sebgo_pay/features/auth/domain/usecase/get_current_user_role_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/sign_out_usecase.dart';
 
-/// Gère les opérations spécifiques à l'accès et à l'onboarding marchand.
+/// GÃ¨re les opÃ©rations spÃ©cifiques Ã  l'accÃ¨s et Ã  l'onboarding marchand.
 ///
-/// L'authentification OTP et l'inscription client sont gérées
+/// L'authentification OTP et l'inscription client sont gÃ©rÃ©es
 /// par AuthSessionController et CustomerController.
+import 'package:sebgo_pay/features/auth/domain/usecase/get_my_merchant_onboarding_request_usecase.dart';
+import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
+
 class MerchantOnboardingController {
   final CheckMerchantAccessUseCase _checkMerchantAccessUseCase;
   final CheckOnboardingStatusUseCase _checkOnboardingStatusUseCase;
+  final GetMyMerchantOnboardingRequestUseCase
+      _getMyMerchantOnboardingRequestUseCase;
   final VerifyAccountPinUseCase _verifyAccountPinUseCase;
   final CompleteMerchantOnboardingUseCase _completeMerchantOnboardingUseCase;
   final GetCurrentUserRoleUseCase _getCurrentUserRoleUseCase;
@@ -21,6 +26,8 @@ class MerchantOnboardingController {
   MerchantOnboardingController({
     required CheckMerchantAccessUseCase checkMerchantAccessUseCase,
     required CheckOnboardingStatusUseCase checkOnboardingStatusUseCase,
+    required GetMyMerchantOnboardingRequestUseCase
+        getMyMerchantOnboardingRequestUseCase,
     required VerifyAccountPinUseCase verifyAccountPinUseCase,
     required CompleteMerchantOnboardingUseCase
         completeMerchantOnboardingUseCase,
@@ -28,18 +35,25 @@ class MerchantOnboardingController {
     required SignOutUseCase signOutUseCase,
   })  : _checkMerchantAccessUseCase = checkMerchantAccessUseCase,
         _checkOnboardingStatusUseCase = checkOnboardingStatusUseCase,
+        _getMyMerchantOnboardingRequestUseCase =
+            getMyMerchantOnboardingRequestUseCase,
         _verifyAccountPinUseCase = verifyAccountPinUseCase,
         _completeMerchantOnboardingUseCase = completeMerchantOnboardingUseCase,
         _getCurrentUserRoleUseCase = getCurrentUserRoleUseCase,
         _signOutUseCase = signOutUseCase;
 
-  /// Revérifie l'autorisation complète avant l'ouverture du terminal.
+  /// RevÃ©rifie l'autorisation complÃ¨te avant l'ouverture du terminal.
   Future<MerchantAccessState> checkMerchantAccess() {
     return _checkMerchantAccessUseCase();
   }
 
   Future<bool> isMerchantOnboardingComplete() =>
       _checkOnboardingStatusUseCase();
+
+  /// Récupère le dossier marchand de l'utilisateur connecté.
+  Future<MerchantOnboardingRequest?> getMyMerchantOnboardingRequest() {
+    return _getMyMerchantOnboardingRequestUseCase();
+  }
 
   Future<String?> getCurrentUserRole() => _getCurrentUserRoleUseCase();
 

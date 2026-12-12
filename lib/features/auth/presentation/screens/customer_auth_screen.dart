@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:sebgo_pay/core/constants/supported_countries.dart';
 
 import 'package:sebgo_pay/features/customer/domain/entities/customer_profile.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
@@ -32,128 +33,8 @@ class CustomerAuthScreen extends StatefulWidget {
 }
 
 class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
-  static const Map<String, Map<String, dynamic>> _supportedCountries = {
-    'BF': {
-      'name': 'Burkina Faso',
-      'dial': '+226',
-      'flag': 'ðŸ‡§ðŸ‡«',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'CI': {
-      'name': "Côte d'Ivoire",
-      'dial': '+225',
-      'flag': 'ðŸ‡¨ðŸ‡®',
-      'currency': 'XOF',
-      'minLength': 10,
-      'maxLength': 10,
-    },
-    'SN': {
-      'name': 'Sénégal',
-      'dial': '+221',
-      'flag': 'ðŸ‡¸ðŸ‡³',
-      'currency': 'XOF',
-      'minLength': 9,
-      'maxLength': 9,
-    },
-    'ML': {
-      'name': 'Mali',
-      'dial': '+223',
-      'flag': 'ðŸ‡²ðŸ‡±',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'BJ': {
-      'name': 'Bénin',
-      'dial': '+229',
-      'flag': 'ðŸ‡§ðŸ‡¯',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'TG': {
-      'name': 'Togo',
-      'dial': '+228',
-      'flag': 'ðŸ‡¹ðŸ‡¬',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'NE': {
-      'name': 'Niger',
-      'dial': '+227',
-      'flag': 'ðŸ‡³ðŸ‡ª',
-      'currency': 'XOF',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'GW': {
-      'name': 'Guinée-Bissau',
-      'dial': '+245',
-      'flag': 'ðŸ‡¬ðŸ‡¼',
-      'currency': 'XOF',
-      'minLength': 7,
-      'maxLength': 7,
-    },
-    'GH': {
-      'name': 'Ghana',
-      'dial': '+233',
-      'flag': 'ðŸ‡¬ðŸ‡­',
-      'currency': 'GHS',
-      'minLength': 9,
-      'maxLength': 9,
-    },
-    'NG': {
-      'name': 'Nigeria',
-      'dial': '+234',
-      'flag': 'ðŸ‡³ðŸ‡¬',
-      'currency': 'NGN',
-      'minLength': 10,
-      'maxLength': 10,
-    },
-    'GN': {
-      'name': 'Guinée',
-      'dial': '+224',
-      'flag': 'ðŸ‡¬ðŸ‡³',
-      'currency': 'GNF',
-      'minLength': 9,
-      'maxLength': 9,
-    },
-    'GM': {
-      'name': 'Gambie',
-      'dial': '+220',
-      'flag': 'ðŸ‡¬ðŸ‡²',
-      'currency': 'GMD',
-      'minLength': 7,
-      'maxLength': 7,
-    },
-    'LR': {
-      'name': 'Libéria',
-      'dial': '+231',
-      'flag': 'ðŸ‡±ðŸ‡·',
-      'currency': 'LRD',
-      'minLength': 7,
-      'maxLength': 8,
-    },
-    'SL': {
-      'name': 'Sierra Leone',
-      'dial': '+232',
-      'flag': 'ðŸ‡¸ðŸ‡±',
-      'currency': 'SLL',
-      'minLength': 8,
-      'maxLength': 8,
-    },
-    'CV': {
-      'name': 'Cap-Vert',
-      'dial': '+238',
-      'flag': 'ðŸ‡¨ðŸ‡»',
-      'currency': 'CVE',
-      'minLength': 7,
-      'maxLength': 7,
-    },
-  };
+  static const Map<String, Map<String, dynamic>> _supportedCountries =
+      supportedCountriesForAuth;
 
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
@@ -330,13 +211,25 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
 
       if (!mounted) return;
 
-      if (role?.trim().toLowerCase() != 'customer') {
+      final normalizedRole = role?.trim().toLowerCase();
+
+      if (normalizedRole == 'merchant') {
         _showMessage(
-          role?.trim().toLowerCase() == 'merchant'
-              ? 'Ce numéro est associé à un compte marchand. '
-                  'Utilisez le parcours marchand.'
-              : 'Profil client introuvable ou rôle non reconnu.',
+          'Ce numéro est associé à un compte marchand. '
+          'Utilisez le parcours marchand.',
         );
+
+        try {
+          await widget.authSessionController.signOut();
+        } catch (_) {
+          // Le compte marchand reste refusé même si la déconnexion échoue.
+        }
+
+        return;
+      }
+
+      if (normalizedRole != 'customer') {
+        _showMessage('Profil client introuvable ou rôle non reconnu.');
         return;
       }
 
@@ -461,50 +354,68 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
     }
   }
 
-  InputDecoration get _inputDecoration => InputDecoration(
-        filled: true,
-        fillColor: const Color(0xFFF9FAFB),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFD1D5DB), width: 1.5),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: Color(0xFF1677FF),
-            width: 2,
-          ),
-        ),
-      );
+  InputDecoration _inputDecoration(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return InputDecoration(
+      filled: true,
+      fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: colors.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: colors.primary, width: 2),
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+    );
+  }
 
   Widget _primaryButton({
     required String label,
     required VoidCallback onPressed,
   }) {
-    return SizedBox(
-      width: double.infinity,
-      height: 54,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF1677FF),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        onPressed: _isLoading ? null : onPressed,
-        child: _isLoading
-            ? const CircularProgressIndicator(color: Colors.white)
-            : Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+    return Builder(
+      builder: (context) {
+        final colors = Theme.of(context).colorScheme;
+
+        return SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary,
+              disabledBackgroundColor: colors.primary.withValues(alpha: 0.45),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
-      ),
+            ),
+            onPressed: _isLoading ? null : onPressed,
+            child: _isLoading
+                ? SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: colors.onPrimary,
+                    ),
+                  )
+                : Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -612,12 +523,15 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
         Text(
           'Entrez le code à 6 chiffres envoyé au '
           '${_selectedCountry['dial']} ${_phoneController.text}.',
-          style: const TextStyle(color: Colors.grey, fontSize: 14),
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 28),
         OtpInput(
           controller: _otpController,
-          decoration: _inputDecoration,
+          decoration: _inputDecoration(context),
         ),
         const SizedBox(height: 28),
         _primaryButton(
@@ -652,13 +566,14 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
         TextField(
           controller: _lastNameController,
           textCapitalization: TextCapitalization.characters,
-          decoration: _inputDecoration.copyWith(labelText: 'Nom'),
+          decoration: _inputDecoration(context).copyWith(labelText: 'Nom'),
         ),
         const SizedBox(height: 16),
         TextField(
           controller: _firstNameController,
           textCapitalization: TextCapitalization.words,
-          decoration: _inputDecoration.copyWith(labelText: 'Prénom(s)'),
+          decoration:
+              _inputDecoration(context).copyWith(labelText: 'Prénom(s)'),
         ),
         const SizedBox(height: 28),
         _primaryButton(
@@ -688,19 +603,25 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
           _isExistingCustomerWithoutPin
               ? 'Configurer mon PIN client'
               : 'Créer mon PIN SebGo Pay',
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          style: Theme.of(context)
+              .textTheme
+              .headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Text(
           _isExistingCustomerWithoutPin
               ? 'Votre profil existe déjà. Choisissez uniquement votre PIN à 4 chiffres.'
               : 'Choisissez un PIN personnel à 4 chiffres pour sécuriser votre compte.',
-          style: const TextStyle(color: Colors.grey, fontSize: 14),
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 28),
         PinInput(
           controller: _pinController,
-          decoration: _inputDecoration,
+          decoration: _inputDecoration(context),
         ),
         const SizedBox(height: 28),
         _primaryButton(

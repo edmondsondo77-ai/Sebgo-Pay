@@ -20,17 +20,25 @@ class TerminalActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Color secondaryForeground =
+        isDark ? Colors.white : const Color(0xFF0061FF);
+
+    final Color secondaryBorder =
+        isDark ? Colors.white24 : const Color(0xFFDCE5F2);
+
     final Widget buttonContent = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, size: 16),
-        const SizedBox(width: 6),
+        Icon(icon, size: 18),
+        const SizedBox(width: 8),
         Flexible(
           child: Text(
             label,
             overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            textAlign: TextAlign.center,
             style: const TextStyle(
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               fontSize: 12,
             ),
           ),
@@ -38,17 +46,23 @@ class TerminalActionButton extends StatelessWidget {
       ],
     );
 
+    final RoundedRectangleBorder buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+
     if (isPrimary) {
       return SizedBox(
-        height: 42,
+        height: 46,
         child: ElevatedButton(
           style: ElevatedButton.styleFrom(
             backgroundColor: _primaryBlue,
             foregroundColor: Colors.white,
+            disabledBackgroundColor: _primaryBlue.withValues(alpha: 0.35),
+            disabledForegroundColor: Colors.white70,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
+            shadowColor: Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            shape: buttonShape,
           ),
           onPressed: onPressed,
           child: buttonContent,
@@ -57,17 +71,17 @@ class TerminalActionButton extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 42,
+      height: 46,
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
-          foregroundColor: isDark ? Colors.white70 : _primaryBlue,
+          foregroundColor: secondaryForeground,
+          disabledForegroundColor: isDark ? Colors.white38 : Colors.black38,
           side: BorderSide(
-            color: isDark ? Colors.white24 : Colors.grey.shade300,
+            color: secondaryBorder,
             width: 1.2,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          shape: buttonShape,
         ),
         onPressed: onPressed,
         child: buttonContent,

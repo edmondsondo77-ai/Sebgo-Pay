@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:sebgo_pay/core/errors/app_exception.dart';
+import 'package:sebgo_pay/features/auth/data/models/merchant_onboarding_request_model.dart';
+import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
 
 /// Source distante dédiée aux demandes d'onboarding marchand.
 class MerchantOnboardingRemoteDataSource {
@@ -20,6 +22,38 @@ class MerchantOnboardingRemoteDataSource {
         cause: error,
       );
     }
+  }
+
+  /// Récupère uniquement le dossier de l'utilisateur authentifié.
+  ///
+  /// L'identité est déterminée côté serveur par auth.uid().
+  /// Aucun identifiant utilisateur n'est transmis par Flutter.
+  Future<MerchantOnboardingRequest?> getMyMerchantOnboardingRequest() {
+    return _execute(() async {
+      final result = await _client.rpc(
+        'get_my_merchant_onboarding_request',
+      );
+
+      if (result is! List) {
+        throw const ServerException(
+          'Réponse invalide du dossier marchand personnel.',
+          code: 'INVALID_ONBOARDING_RESPONSE',
+        );
+      }
+
+      if (result.isEmpty) return null;
+
+      if (result.length != 1 || result.first is! Map) {
+        throw const ServerException(
+          'Nombre ou format de dossiers marchands invalide.',
+          code: 'INVALID_ONBOARDING_RESPONSE',
+        );
+      }
+
+      final row = Map<String, dynamic>.from(result.first as Map);
+
+      return MerchantOnboardingRequestModel.fromMap(row);
+    });
   }
 
   /// Vérifie si l'utilisateur possède un onboarding marchand approuvé.

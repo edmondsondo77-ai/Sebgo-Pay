@@ -120,6 +120,23 @@ void main() {
       expect(await source.getCurrentCustomerProfile(), isNull);
     });
 
+    test('retourne null lorsque le profil contient un type invalide', () async {
+      final source = await _authenticatedDataSource((request) async {
+        if (request.url.path == '/rest/v1/profiles') {
+          return _jsonResponse(request, [
+            {
+              'full_name': 123,
+              'country_code': 'BF',
+              'currency': 'XOF',
+            },
+          ]);
+        }
+
+        return http.Response('{}', 404, request: request);
+      });
+
+      expect(await source.getCurrentCustomerProfile(), isNull);
+    });
     test('retourne null sans utilisateur connecté', () async {
       var requestCount = 0;
 
