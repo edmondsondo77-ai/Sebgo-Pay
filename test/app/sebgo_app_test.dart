@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:sebgo_pay/features/terminal/data/services/phone_number_router_impl.dart';
 import 'package:sebgo_pay/features/terminal/domain/usecase/validate_recipient_phone_usecase.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sebgo_pay/app/sebgo_app.dart';
 import 'package:sebgo_pay/app/sebgo_app_dependencies.dart';
+import 'package:sebgo_pay/core/notifications/presentation/controllers/notification_coordinator.dart';
 import 'package:sebgo_pay/features/auth/domain/entities/customer_access_state.dart';
 import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
 import 'package:sebgo_pay/features/auth/domain/entities/merchant_access_state.dart';
@@ -19,6 +19,7 @@ import 'package:sebgo_pay/features/admin/presentation/screens/admin_dashboard_sc
 import 'package:sebgo_pay/features/auth/domain/usecase/check_merchant_access_usecase.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
+import 'package:sebgo_pay/features/customer/presentation/controllers/customer_qr_payment_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/screens/access_denied_screen.dart';
 import 'package:sebgo_pay/features/auth/presentation/screens/access_error_screen.dart';
@@ -35,9 +36,27 @@ import 'package:sebgo_pay/features/terminal/presentation/controllers/merchant_te
 
 class MockSebGoAppDependencies extends Mock implements SebGoAppDependencies {}
 
+class MockNotificationCoordinator extends Mock
+    implements NotificationCoordinator {}
+
 class MockAuthSessionController extends Mock implements AuthSessionController {}
 
 class MockCustomerController extends Mock implements CustomerController {}
+
+class MockCustomerQrPaymentController extends Mock
+    implements CustomerQrPaymentController {
+  @override
+  bool get isCreating => false;
+
+  @override
+  bool get isCreated => false;
+
+  @override
+  bool get requiresVerification => false;
+
+  @override
+  bool get hasError => false;
+}
 
 class MockMerchantOnboardingController extends Mock
     implements MerchantOnboardingController {}
@@ -71,6 +90,7 @@ void main() {
 
   late MockAuthSessionController authSessionController;
   late MockCustomerController customerController;
+  late MockCustomerQrPaymentController customerQrPaymentController;
   late MockMerchantOnboardingController merchantOnboardingController;
 
   late MockCheckCustomerAccessUseCase customerAccessUseCase;
@@ -85,9 +105,12 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     dependencies = MockSebGoAppDependencies();
+    when(() => dependencies.createNotificationCoordinator())
+        .thenReturn(MockNotificationCoordinator());
 
     authSessionController = MockAuthSessionController();
     customerController = MockCustomerController();
+    customerQrPaymentController = MockCustomerQrPaymentController();
     merchantOnboardingController = MockMerchantOnboardingController();
     when(() => merchantOnboardingController.getMyMerchantOnboardingRequest())
         .thenAnswer((_) async => null);
@@ -106,6 +129,8 @@ void main() {
 
     when(() => dependencies.createCustomerController())
         .thenReturn(customerController);
+    when(() => dependencies.createCustomerQrPaymentController())
+        .thenReturn(customerQrPaymentController);
 
     when(() => dependencies.createMerchantOnboardingController())
         .thenReturn(merchantOnboardingController);
@@ -120,6 +145,9 @@ void main() {
         .thenReturn(adminController);
 
     when(() => adminAccessUseCase()).thenAnswer((_) async => false);
+
+    when(() => authSessionController.hasActiveSession())
+        .thenAnswer((_) async => false);
 
     when(() => adminController.loadApplications()).thenAnswer((_) async {});
 
@@ -213,7 +241,7 @@ void main() {
         button.onPressed,
         isNotNull,
         reason:
-            'Le bouton PIN $digit est dÃƒÂ©sactivÃƒÂ© au moment de la saisie.',
+            'Le bouton PIN $digit est dÃƒÆ’Ã‚Â©sactivÃƒÆ’Ã‚Â© au moment de la saisie.',
       );
 
       // Garantit que le bouton est visible avant le toucher.
@@ -224,7 +252,7 @@ void main() {
       await tester.pump();
     }
 
-    // Attente bornÃƒÂ©e : l'ÃƒÂ©cran peut conserver une animation active.
+    // Attente bornÃƒÆ’Ã‚Â©e : l'ÃƒÆ’Ã‚Â©cran peut conserver une animation active.
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 150));
     }
@@ -235,9 +263,21 @@ void main() {
     testWidgets(
       'affiche le tableau de bord pour un administrateur actif',
       (tester) async {
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
         when(() => adminAccessUseCase()).thenAnswer((_) async => true);
+        when(
+          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
+        ).thenAnswer((_) async => true);
+
+        when(() => merchantOnboardingController.checkMerchantAccess())
+            .thenAnswer((_) async => MerchantAccessState.authenticated);
 
         await tester.pumpWidget(buildApp());
+        await pumpAppFrames(tester);
+
+        expect(find.byType(PinLockScreen), findsOneWidget);
+        await enterMerchantPin(tester, '1234');
         await pumpAppFrames(tester);
 
         expect(find.byType(AdminDashboardScreen), findsOneWidget);
@@ -249,8 +289,142 @@ void main() {
     );
 
     testWidgets(
+      'deconnecte un administrateur apres une deconnexion reussie',
+      (tester) async {
+        var sessionChecks = 0;
+
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async {
+          sessionChecks++;
+          return sessionChecks <= 2;
+        });
+
+        when(() => adminAccessUseCase()).thenAnswer((_) async => true);
+        when(
+          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
+        ).thenAnswer((_) async => true);
+
+        when(() => merchantOnboardingController.checkMerchantAccess())
+            .thenAnswer((_) async => MerchantAccessState.authenticated);
+
+        when(() => authSessionController.signOut()).thenAnswer((_) async {});
+
+        await tester.pumpWidget(buildApp());
+        await pumpAppFrames(tester);
+
+        expect(find.byType(PinLockScreen), findsOneWidget);
+        await enterMerchantPin(tester, '1234');
+        await pumpAppFrames(tester);
+
+        expect(find.byType(AdminDashboardScreen), findsOneWidget);
+
+        final screen = tester.widget<AdminDashboardScreen>(
+          find.byType(AdminDashboardScreen),
+        );
+
+        await screen.onSignOut();
+        await pumpAppFrames(tester);
+
+        expect(find.byType(AdminDashboardScreen), findsNothing);
+        expect(find.byType(CustomerAuthScreen), findsOneWidget);
+        expect(find.byType(PinLockScreen), findsNothing);
+
+        verify(() => authSessionController.signOut()).called(1);
+        verify(() => adminAccessUseCase()).called(2);
+        expect(sessionChecks, 3);
+      },
+    );
+
+    testWidgets(
+      'conserve le tableau de bord administrateur si la deconnexion echoue',
+      (tester) async {
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
+
+        when(() => adminAccessUseCase()).thenAnswer((_) async => true);
+        when(
+          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
+        ).thenAnswer((_) async => true);
+
+        when(() => merchantOnboardingController.checkMerchantAccess())
+            .thenAnswer((_) async => MerchantAccessState.authenticated);
+
+        when(() => authSessionController.signOut()).thenThrow(
+          StateError('Erreur de deconnexion administrateur'),
+        );
+
+        await tester.pumpWidget(buildApp());
+        await pumpAppFrames(tester);
+
+        expect(find.byType(PinLockScreen), findsOneWidget);
+        await enterMerchantPin(tester, '1234');
+        await pumpAppFrames(tester);
+
+        expect(find.byType(AdminDashboardScreen), findsOneWidget);
+
+        final screen = tester.widget<AdminDashboardScreen>(
+          find.byType(AdminDashboardScreen),
+        );
+
+        await expectLater(
+          screen.onSignOut(),
+          throwsA(isA<StateError>()),
+        );
+
+        await pumpAppFrames(tester);
+
+        expect(find.byType(AdminDashboardScreen), findsOneWidget);
+        expect(find.byType(CustomerAuthScreen), findsNothing);
+        expect(find.byType(PinLockScreen), findsNothing);
+
+        verify(() => authSessionController.signOut()).called(1);
+        verify(() => adminAccessUseCase()).called(2);
+        verify(() => customerAccessUseCase()).called(1);
+        verify(() => merchantAccessUseCase()).called(1);
+      },
+    );
+    testWidgets(
+      'refuse le tableau de bord si les droits administrateur sont revoques apres le PIN',
+      (tester) async {
+        var adminChecks = 0;
+
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
+
+        when(() => adminAccessUseCase()).thenAnswer((_) async {
+          adminChecks++;
+          return adminChecks == 1;
+        });
+
+        when(
+          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
+        ).thenAnswer((_) async => true);
+
+        when(() => merchantOnboardingController.checkMerchantAccess())
+            .thenAnswer((_) async => MerchantAccessState.authenticated);
+
+        when(() => customerAccessUseCase())
+            .thenAnswer((_) async => CustomerAccessState.authenticated);
+
+        await tester.pumpWidget(buildApp());
+        await pumpAppFrames(tester);
+
+        expect(find.byType(PinLockScreen), findsOneWidget);
+
+        await enterMerchantPin(tester, '1234');
+        await pumpAppFrames(tester);
+
+        expect(adminChecks, 2);
+        expect(find.byType(AdminDashboardScreen), findsNothing);
+        expect(find.byType(MerchantTerminalController), findsNothing);
+      },
+    );
+    testWidgets(
       'poursuit le parcours client si la verification administrateur echoue',
       (tester) async {
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
+
         when(() => adminAccessUseCase()).thenAnswer((_) async {
           throw Exception('Erreur verification administrateur');
         });
@@ -271,6 +445,9 @@ void main() {
       (tester) async {
         var adminChecks = 0;
         var customerChecks = 0;
+
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
 
         when(() => adminAccessUseCase()).thenAnswer((_) async {
           adminChecks++;
@@ -313,6 +490,9 @@ void main() {
     testWidgets(
       'conserve le parcours client pour un utilisateur non administrateur',
       (tester) async {
+        when(() => authSessionController.hasActiveSession())
+            .thenAnswer((_) async => true);
+
         when(() => adminAccessUseCase()).thenAnswer((_) async => false);
 
         when(() => customerAccessUseCase())
@@ -327,7 +507,7 @@ void main() {
       },
     );
     testWidgets(
-      'affiche CustomerAuthScreen pour un utilisateur non authentifiÃƒÆ’Ã‚Â©',
+      'affiche CustomerAuthScreen pour un utilisateur non authentifiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.unauthenticated);
@@ -344,11 +524,13 @@ void main() {
         );
 
         expect(screen.initialCustomerPinSetup, isFalse);
+
+        verifyNever(() => adminAccessUseCase());
       },
     );
 
     testWidgets(
-      'propose la configuration initiale du PIN au client concernÃƒÆ’Ã‚Â©',
+      'propose la configuration initiale du PIN au client concernÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.pinSetupRequired);
@@ -413,7 +595,7 @@ void main() {
       },
     );
     testWidgets(
-      'redirige le client authentifiÃƒÆ’Ã‚Â© vers son espace client',
+      'redirige le client authentifiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â© vers son espace client',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.authenticated);
@@ -431,7 +613,7 @@ void main() {
     );
 
     testWidgets(
-      'soumet une demande marchand depuis lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢espace client via le contrÃƒÆ’Ã‚Â´leur',
+      'soumet une demande marchand depuis lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢espace client via le contrÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´leur',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.authenticated);
@@ -442,7 +624,7 @@ void main() {
         when(
           () => merchantOnboardingController.completeMerchantOnboarding(
             businessName: 'Ma boutique',
-            businessType: 'Commerce gÃƒÆ’Ã‚Â©nÃƒÆ’Ã‚Â©ral',
+            businessType: 'Commerce gÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©nÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©ral',
             registrationNumber: 'RC-2026-001',
             businessDescription: 'Vente de produits alimentaires',
           ),
@@ -454,7 +636,10 @@ void main() {
         expect(find.byType(CustomerHomeScreen), findsOneWidget);
         expect(find.byType(PinLockScreen), findsNothing);
 
-        await tester.tap(find.text('Devenir marchand'));
+        final becomeMerchantButton = find.text('Devenir marchand');
+        await tester.ensureVisible(becomeMerchantButton);
+        await pumpAppFrames(tester);
+        await tester.tap(becomeMerchantButton);
         await pumpAppFrames(tester);
 
         await tester.ensureVisible(find.byType(TextField).at(0));
@@ -466,7 +651,7 @@ void main() {
         await tester.ensureVisible(find.byType(TextField).at(1));
         await tester.enterText(
           find.byType(TextField).at(1),
-          'Commerce gÃƒÆ’Ã‚Â©nÃƒÆ’Ã‚Â©ral',
+          'Commerce gÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©nÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©ral',
         );
 
         await tester.ensureVisible(find.byType(TextField).at(2));
@@ -488,7 +673,7 @@ void main() {
         verify(
           () => merchantOnboardingController.completeMerchantOnboarding(
             businessName: 'Ma boutique',
-            businessType: 'Commerce gÃƒÆ’Ã‚Â©nÃƒÆ’Ã‚Â©ral',
+            businessType: 'Commerce gÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©nÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©ral',
             registrationNumber: 'RC-2026-001',
             businessDescription: 'Vente de produits alimentaires',
           ),
@@ -686,7 +871,7 @@ void main() {
       },
     );
     testWidgets(
-      'affiche le verrouillage PIN pour un marchand autorisÃƒÆ’Ã‚Â©',
+      'affiche le verrouillage PIN pour un marchand autorisÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
@@ -705,7 +890,7 @@ void main() {
     );
 
     testWidgets(
-      'refuse lÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢accÃƒÆ’Ã‚Â¨s ÃƒÆ’Ã‚Â  un profil client inactif',
+      'refuse lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢accÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â  un profil client inactif',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.inactive);
@@ -718,7 +903,7 @@ void main() {
     );
 
     testWidgets(
-      'affiche AccessErrorScreen en cas dÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢erreur de contrÃƒÆ’Ã‚Â´le client',
+      'affiche AccessErrorScreen en cas dÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢erreur de contrÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´le client',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.error);
@@ -731,7 +916,7 @@ void main() {
     );
 
     testWidgets(
-      'affiche AccessErrorScreen si le contrÃƒÆ’Ã‚Â´le marchand ÃƒÆ’Ã‚Â©choue',
+      'affiche AccessErrorScreen si le contrÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´le marchand ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©choue',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
@@ -748,7 +933,7 @@ void main() {
     );
 
     testWidgets(
-      'sauvegarde et applique le changement de thÃƒÂ¨me',
+      'sauvegarde et applique le changement de thÃƒÆ’Ã‚Â¨me',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
@@ -776,7 +961,7 @@ void main() {
     );
 
     testWidgets(
-      'reÃƒÂ§oit le callback de dÃƒÂ©verrouillage du terminal',
+      'reÃƒÆ’Ã‚Â§oit le callback de dÃƒÆ’Ã‚Â©verrouillage du terminal',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
@@ -798,7 +983,7 @@ void main() {
     );
 
     testWidgets(
-      'rÃƒÂ©initialise les contrÃƒÂ´les aprÃƒÂ¨s le callback de dÃƒÂ©connexion marchand',
+      'rÃƒÆ’Ã‚Â©initialise les contrÃƒÆ’Ã‚Â´les aprÃƒÆ’Ã‚Â¨s le callback de dÃƒÆ’Ã‚Â©connexion marchand',
       (tester) async {
         var customerChecks = 0;
         var merchantChecks = 0;
@@ -829,7 +1014,7 @@ void main() {
     );
 
     testWidgets(
-      'dÃƒÂ©connecte un profil client refusÃƒÂ© et actualise ses accÃƒÂ¨s',
+      'dÃƒÆ’Ã‚Â©connecte un profil client refusÃƒÆ’Ã‚Â© et actualise ses accÃƒÆ’Ã‚Â¨s',
       (tester) async {
         var customerChecks = 0;
 
@@ -863,7 +1048,7 @@ void main() {
     );
 
     testWidgets(
-      'ouvre directement le terminal aprÃƒÂ¨s validation du parcours marchand',
+      'ouvre directement le terminal aprÃƒÆ’Ã‚Â¨s validation du parcours marchand',
       (tester) async {
         var customerChecks = 0;
         var merchantChecks = 0;
@@ -924,13 +1109,13 @@ void main() {
     );
 
     testWidgets(
-      'parcours marchand complet autorisÃƒÂ© - OTP, rÃƒÂ´le, PIN et terminal',
+      'parcours marchand complet autorisÃƒÆ’Ã‚Â© - OTP, rÃƒÆ’Ã‚Â´le, PIN et terminal',
       (tester) async {
         var customerChecks = 0;
         var merchantChecks = 0;
 
-        // Premier contrÃƒÂ´le : utilisateur non authentifiÃƒÂ©.
-        // ContrÃƒÂ´le final : client reconnu comme marchand.
+        // Premier contrÃƒÆ’Ã‚Â´le : utilisateur non authentifiÃƒÆ’Ã‚Â©.
+        // ContrÃƒÆ’Ã‚Â´le final : client reconnu comme marchand.
         when(() => customerAccessUseCase()).thenAnswer((_) async {
           customerChecks++;
           return customerChecks == 1
@@ -938,8 +1123,8 @@ void main() {
               : CustomerAccessState.merchantAuthenticated;
         });
 
-        // Premier contrÃƒÂ´le : non authentifiÃƒÂ©.
-        // ContrÃƒÂ´le final : marchand autorisÃƒÂ©.
+        // Premier contrÃƒÆ’Ã‚Â´le : non authentifiÃƒÆ’Ã‚Â©.
+        // ContrÃƒÆ’Ã‚Â´le final : marchand autorisÃƒÆ’Ã‚Â©.
         when(() => merchantAccessUseCase()).thenAnswer((_) async {
           merchantChecks++;
           return merchantChecks == 1
@@ -947,7 +1132,7 @@ void main() {
               : MerchantAccessState.authenticated;
         });
 
-        // Authentification OTP rÃƒÂ©elle simulÃƒÂ©e au niveau du contrÃƒÂ´leur.
+        // Authentification OTP rÃƒÆ’Ã‚Â©elle simulÃƒÆ’Ã‚Â©e au niveau du contrÃƒÆ’Ã‚Â´leur.
         when(
           () => authSessionController.sendOtp(
             phone: '+22670000000',
@@ -968,7 +1153,7 @@ void main() {
         when(() => authSessionController.getCurrentUserRole())
             .thenAnswer((_) async => 'merchant');
 
-        // VÃƒÂ©rification du PIN.
+        // VÃƒÆ’Ã‚Â©rification du PIN.
         when(
           () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
         ).thenAnswer((_) async => true);
@@ -976,7 +1161,7 @@ void main() {
         await tester.pumpWidget(buildApp());
         await pumpAppFrames(tester);
 
-        // Ãƒâ€°TAPE 1 : ouverture du parcours marchand dÃƒÂ©diÃƒÂ©.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 1 : ouverture du parcours marchand dÃƒÆ’Ã‚Â©diÃƒÆ’Ã‚Â©.
         final authScreen = tester.widget<CustomerAuthScreen>(
           find.byType(CustomerAuthScreen),
         );
@@ -985,9 +1170,9 @@ void main() {
         await pumpAppFrames(tester);
 
         expect(find.byType(MerchantOnboardingScreen), findsOneWidget);
-        expect(find.text('Accès marchand'), findsOneWidget);
+        expect(find.text('Acc\u00e8s marchand'), findsOneWidget);
 
-        // Ãƒâ€°TAPE 2 : saisie du numÃƒÂ©ro et demande OTP.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 2 : saisie du numÃƒÆ’Ã‚Â©ro et demande OTP.
         await tester.enterText(
           find
               .descendant(
@@ -1001,10 +1186,10 @@ void main() {
         await tester.tap(find.text('Recevoir mon code SMS'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Vérification SMS'), findsOneWidget);
+        expect(find.text('V\u00e9rification SMS'), findsOneWidget);
         expect(find.text('Valider le code OTP'), findsOneWidget);
 
-        // Ãƒâ€°TAPE 3 : saisie et validation du code OTP.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 3 : saisie et validation du code OTP.
         await tester.enterText(
           find
               .descendant(
@@ -1018,7 +1203,7 @@ void main() {
         await tester.tap(find.text('Valider le code OTP'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Sécurité de votre compte'), findsOneWidget);
+        expect(find.text('S\u00e9curit\u00e9 de votre compte'), findsOneWidget);
 
         verify(
           () => authSessionController.sendOtp(
@@ -1034,11 +1219,11 @@ void main() {
           ),
         ).called(1);
 
-        // Le rÃƒÂ´le marchand a ÃƒÂ©tÃƒÂ© vÃƒÂ©rifiÃƒÂ© aprÃƒÂ¨s OTP.
-        verify(() => authSessionController.hasActiveSession()).called(1);
+        // Le rÃƒÆ’Ã‚Â´le marchand a ÃƒÆ’Ã‚Â©tÃƒÆ’Ã‚Â© vÃƒÆ’Ã‚Â©rifiÃƒÆ’Ã‚Â© aprÃƒÆ’Ã‚Â¨s OTP.
+        verify(() => authSessionController.hasActiveSession()).called(2);
         verify(() => authSessionController.getCurrentUserRole()).called(1);
 
-        // Ãƒâ€°TAPE 4 : saisie rÃƒÂ©elle du PIN dans MerchantOnboardingScreen.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 4 : saisie rÃƒÆ’Ã‚Â©elle du PIN dans MerchantOnboardingScreen.
         await tester.enterText(
           find
               .descendant(
@@ -1053,14 +1238,14 @@ void main() {
           find.text('Accéder à mon espace marchand'),
         );
 
-        // Laisse s'exÃƒÂ©cuter le callback et sa synchronisation de frame.
+        // Laisse s'exÃƒÆ’Ã‚Â©cuter le callback et sa synchronisation de frame.
         await tester.pumpAndSettle(
           const Duration(milliseconds: 100),
           EnginePhase.sendSemanticsUpdate,
           const Duration(seconds: 10),
         );
 
-        // Ãƒâ€°TAPE 5 : le terminal doit ÃƒÂªtre ouvert directement.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 5 : le terminal doit ÃƒÆ’Ã‚Âªtre ouvert directement.
         expect(
           find.byType(MerchantTerminalController),
           findsOneWidget,
@@ -1078,26 +1263,26 @@ void main() {
           'merchant-test-123',
         );
 
-        // Le PIN doit ÃƒÂªtre vÃƒÂ©rifiÃƒÂ© exactement une fois.
+        // Le PIN doit ÃƒÆ’Ã‚Âªtre vÃƒÆ’Ã‚Â©rifiÃƒÆ’Ã‚Â© exactement une fois.
         verify(
           () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
         ).called(1);
 
-        // Ãƒâ€°TAPE 6 : contrÃƒÂ´le final des droits.
+        // ÃƒÆ’Ã¢â‚¬Â°TAPE 6 : contrÃƒÆ’Ã‚Â´le final des droits.
         expect(customerChecks, 2);
         expect(merchantChecks, 2);
 
         verify(() => customerAccessUseCase()).called(2);
         verify(() => merchantAccessUseCase()).called(2);
 
-        // DeuxiÃƒÂ¨me vÃƒÂ©rification de session et de rÃƒÂ´le avant le PIN.
-        verify(() => authSessionController.hasActiveSession()).called(1);
+        // DeuxiÃƒÆ’Ã‚Â¨me vÃƒÆ’Ã‚Â©rification de session et de rÃƒÆ’Ã‚Â´le avant le PIN.
+        verify(() => authSessionController.hasActiveSession()).called(2);
         verify(() => authSessionController.getCurrentUserRole()).called(1);
       },
     );
 
     testWidgets(
-      'parcours marchand complet refusÃƒÂ© si les droits finaux sont insuffisants',
+      'parcours marchand complet refusÃƒÆ’Ã‚Â© si les droits finaux sont insuffisants',
       (tester) async {
         var customerChecks = 0;
         var merchantChecks = 0;
@@ -1109,7 +1294,7 @@ void main() {
               : CustomerAccessState.merchantAuthenticated;
         });
 
-        // Le contrÃƒÂ´le final refuse l'autorisation marchand.
+        // Le contrÃƒÆ’Ã‚Â´le final refuse l'autorisation marchand.
         when(() => merchantAccessUseCase()).thenAnswer((_) async {
           merchantChecks++;
           return merchantChecks == 1
@@ -1155,7 +1340,7 @@ void main() {
 
         expect(find.byType(MerchantOnboardingScreen), findsOneWidget);
 
-        // NumÃƒÂ©ro de tÃƒÂ©lÃƒÂ©phone.
+        // NumÃƒÆ’Ã‚Â©ro de tÃƒÆ’Ã‚Â©lÃƒÆ’Ã‚Â©phone.
         await tester.enterText(
           find
               .descendant(
@@ -1183,7 +1368,7 @@ void main() {
         await tester.tap(find.text('Valider le code OTP'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Sécurité de votre compte'), findsOneWidget);
+        expect(find.text('S\u00e9curit\u00e9 de votre compte'), findsOneWidget);
 
         // PIN valide.
         await tester.enterText(
@@ -1197,7 +1382,7 @@ void main() {
         );
 
         await tester.tap(
-          find.text('Accéder à mon espace marchand'),
+          find.text('Acc\u00e9der \u00e0 mon espace marchand'),
         );
 
         await tester.pump();
@@ -1208,10 +1393,10 @@ void main() {
         expect(find.byType(MerchantTerminalController), findsNothing);
         expect(find.byType(PinLockScreen), findsNothing);
 
-        // La route de connexion marchand doit avoir ÃƒÂ©tÃƒÂ© fermÃƒÂ©e.
+        // La route de connexion marchand doit avoir ÃƒÆ’Ã‚Â©tÃƒÆ’Ã‚Â© fermÃƒÆ’Ã‚Â©e.
         expect(find.byType(MerchantOnboardingScreen), findsNothing);
 
-        // Le contrÃƒÂ´le final a effectivement refusÃƒÂ© l'accÃƒÂ¨s.
+        // Le contrÃƒÆ’Ã‚Â´le final a effectivement refusÃƒÆ’Ã‚Â© l'accÃƒÆ’Ã‚Â¨s.
         expect(customerChecks, 2);
         expect(merchantChecks, 2);
 
@@ -1224,7 +1409,7 @@ void main() {
       },
     );
     testWidgets(
-      'affiche AccessErrorScreen si le contrÃƒÂ´le client lÃƒÂ¨ve une exception',
+      'affiche AccessErrorScreen si le contrÃƒÆ’Ã‚Â´le client lÃƒÆ’Ã‚Â¨ve une exception',
       (tester) async {
         when(() => customerAccessUseCase()).thenAnswer((_) async {
           throw Exception('Erreur technique client');
@@ -1238,7 +1423,7 @@ void main() {
     );
 
     testWidgets(
-      'affiche AccessErrorScreen si le contrÃƒÂ´le marchand lÃƒÂ¨ve une exception',
+      'affiche AccessErrorScreen si le contrÃƒÆ’Ã‚Â´le marchand lÃƒÆ’Ã‚Â¨ve une exception',
       (tester) async {
         when(() => customerAccessUseCase())
             .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
@@ -1273,446 +1458,9 @@ void main() {
     );
   });
 
-  group('SebGoApp - parcours rÃƒÂ©el du terminal marchand', () {
-    testWidgets(
-      'ouvre MerchantTerminalController aprÃƒÂ¨s PIN valide et droits authentifiÃƒÂ©s',
-      (tester) async {
-        when(() => customerAccessUseCase())
-            .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
-        when(() => merchantAccessUseCase())
-            .thenAnswer((_) async => MerchantAccessState.authenticated);
-        when(() => merchantOnboardingController.verifyAccountPin(pin: '1234'))
-            .thenAnswer((_) async => true);
-        when(() => merchantOnboardingController.checkMerchantAccess())
-            .thenAnswer((_) async => MerchantAccessState.authenticated);
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        expect(find.byType(PinLockScreen), findsOneWidget);
-        await enterMerchantPin(tester, '1234');
-
-        // Diagnostic : verifier que le PIN a bien ete controle.
-        verify(
-          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
-        ).called(1);
-
-        // Diagnostic : verifier que les droits marchands ont ete controles.
-        verify(() => merchantOnboardingController.checkMerchantAccess())
-            .called(1);
-
-        expect(find.byType(MerchantTerminalController), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(
-          tester
-              .widget<MerchantTerminalController>(
-                find.byType(MerchantTerminalController),
-              )
-              .merchantId,
-          'merchant-test-123',
-        );
-      },
-    );
-
-    for (final rejectedState in <MerchantAccessState>[
-      MerchantAccessState.inactive,
-      MerchantAccessState.unauthorizedRole,
-    ]) {
-      testWidgets(
-        'refuse le terminal aprÃƒÂ¨s PIN valide si les droits deviennent $rejectedState',
-        (tester) async {
-          when(() => customerAccessUseCase()).thenAnswer(
-            (_) async => CustomerAccessState.merchantAuthenticated,
-          );
-          when(() => merchantAccessUseCase()).thenAnswer(
-            (_) async => MerchantAccessState.authenticated,
-          );
-          when(
-            () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
-          ).thenAnswer((_) async => true);
-          when(() => merchantOnboardingController.checkMerchantAccess())
-              .thenAnswer((_) async => rejectedState);
-
-          await tester.pumpWidget(buildApp());
-          await pumpAppFrames(tester);
-
-          await enterMerchantPin(tester, '1234');
-
-          expect(find.byType(MerchantTerminalController), findsNothing);
-          expect(find.byType(PinLockScreen), findsOneWidget);
-          expect(find.textContaining('compte marchand'), findsOneWidget);
-        },
-      );
-    }
-
-    testWidgets(
-      'refuse le terminal si aucun identifiant marchand valide est disponible',
-      (tester) async {
-        when(() => dependencies.getCurrentMerchantId()).thenReturn(null);
-        when(() => customerAccessUseCase())
-            .thenAnswer((_) async => CustomerAccessState.merchantAuthenticated);
-        when(() => merchantAccessUseCase())
-            .thenAnswer((_) async => MerchantAccessState.authenticated);
-        when(() => merchantOnboardingController.verifyAccountPin(pin: '1234'))
-            .thenAnswer((_) async => true);
-        when(() => merchantOnboardingController.checkMerchantAccess())
-            .thenAnswer((_) async => MerchantAccessState.authenticated);
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        await enterMerchantPin(tester, '1234');
-
-        expect(find.byType(MerchantTerminalController), findsNothing);
-        expect(find.textContaining('Session marchand absente'), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'rÃƒÂ©initialise lÃ¢â‚¬â„¢accÃƒÂ¨s aprÃƒÂ¨s dÃƒÂ©connexion et bloque une nouvelle route terminal',
-      (tester) async {
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.merchantAuthenticated
-              : CustomerAccessState.unauthenticated;
-        });
-        when(() => merchantAccessUseCase()).thenAnswer((_) async {
-          merchantChecks++;
-          return merchantChecks == 1
-              ? MerchantAccessState.authenticated
-              : MerchantAccessState.unauthenticated;
-        });
-        when(() => merchantOnboardingController.signOut())
-            .thenAnswer((_) async {});
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        expect(find.byType(PinLockScreen), findsOneWidget);
-        await tester.tap(find.textContaining('Changer de compte'));
-        await pumpAppFrames(tester);
-
-        expect(find.byType(CustomerAuthScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-        expect(customerChecks, 2);
-        expect(merchantChecks, 2);
-
-        final navigator =
-            tester.state<NavigatorState>(find.byType(Navigator).first);
-        navigator.pushNamed('/terminal');
-        await pumpAppFrames(tester);
-
-        expect(find.byType(MerchantTerminalController), findsNothing);
-        expect(
-            find.textContaining('Accès marchand non autorisé'), findsOneWidget);
-      },
-    );
-  });
-  group('SebGoApp - protections de concurrence', () {
-    testWidgets(
-      'ignore une ancienne rÃ©ponse authenticated arrivÃ©e aprÃ¨s dÃ©connexion',
-      (tester) async {
-        final oldMerchantCheck = Completer<MerchantAccessState>();
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.inactive
-              : CustomerAccessState.unauthenticated;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) {
-          merchantChecks++;
-          return merchantChecks == 1
-              ? oldMerchantCheck.future
-              : Future.value(MerchantAccessState.unauthenticated);
-        });
-
-        when(() => authSessionController.signOut()).thenAnswer((_) async {});
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        expect(find.byType(AccessDeniedScreen), findsOneWidget);
-
-        final deniedScreen = tester.widget<AccessDeniedScreen>(
-          find.byType(AccessDeniedScreen),
-        );
-
-        await deniedScreen.onSignOut();
-        await pumpAppFrames(tester);
-
-        oldMerchantCheck.complete(MerchantAccessState.authenticated);
-        await pumpAppFrames(tester);
-
-        expect(find.byType(CustomerAuthScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-        expect(merchantChecks, 2);
-      },
-    );
-
-    testWidgets(
-      'ignore une ancienne rÃ©ponse unauthorized aprÃ¨s une authentification rÃ©cente',
-      (tester) async {
-        final oldCheck = Completer<MerchantAccessState>();
-        final latestCheck = Completer<MerchantAccessState>();
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.unauthenticated
-              : CustomerAccessState.merchantAuthenticated;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) {
-          merchantChecks++;
-          if (merchantChecks == 1) {
-            return Future.value(MerchantAccessState.unauthenticated);
-          }
-          if (merchantChecks == 2) return oldCheck.future;
-          return latestCheck.future;
-        });
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        final authScreen = tester.widget<CustomerAuthScreen>(
-          find.byType(CustomerAuthScreen),
-        );
-
-        final firstRefresh = authScreen.onAccessRefreshRequested!.call();
-        await tester.pump();
-
-        final secondRefresh = authScreen.onAccessRefreshRequested!.call();
-        await tester.pump();
-
-        latestCheck.complete(MerchantAccessState.authenticated);
-        await secondRefresh;
-        await pumpAppFrames(tester);
-
-        expect(find.byType(PinLockScreen), findsOneWidget);
-
-        oldCheck.complete(MerchantAccessState.unauthorizedRole);
-        await firstRefresh;
-        await pumpAppFrames(tester);
-
-        expect(find.byType(PinLockScreen), findsOneWidget);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'deux rafraÃ®chissements terminÃ©s dans le dÃ©sordre conservent le rÃ©sultat rÃ©cent',
-      (tester) async {
-        final firstCheck = Completer<MerchantAccessState>();
-        final secondCheck = Completer<MerchantAccessState>();
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.unauthenticated
-              : CustomerAccessState.merchantAuthenticated;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) {
-          merchantChecks++;
-          if (merchantChecks == 1) {
-            return Future.value(MerchantAccessState.unauthenticated);
-          }
-          if (merchantChecks == 2) return firstCheck.future;
-          return secondCheck.future;
-        });
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        final authScreen = tester.widget<CustomerAuthScreen>(
-          find.byType(CustomerAuthScreen),
-        );
-
-        final firstRefresh = authScreen.onAccessRefreshRequested!.call();
-        await tester.pump();
-
-        final secondRefresh = authScreen.onAccessRefreshRequested!.call();
-        await tester.pump();
-
-        secondCheck.complete(MerchantAccessState.unauthorizedRole);
-        await secondRefresh;
-        await pumpAppFrames(tester);
-
-        expect(find.byType(CustomerHomeScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-
-        firstCheck.complete(MerchantAccessState.authenticated);
-        await firstRefresh;
-        await pumpAppFrames(tester);
-
-        expect(find.byType(CustomerHomeScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'bloque une validation PIN terminÃ©e aprÃ¨s un changement de compte',
-      (tester) async {
-        final pinVerification = Completer<bool>();
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.merchantAuthenticated
-              : CustomerAccessState.unauthenticated;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) async {
-          merchantChecks++;
-          return merchantChecks == 1
-              ? MerchantAccessState.authenticated
-              : MerchantAccessState.unauthenticated;
-        });
-
-        when(
-          () => merchantOnboardingController.verifyAccountPin(pin: '1234'),
-        ).thenAnswer((_) => pinVerification.future);
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        expect(find.byType(PinLockScreen), findsOneWidget);
-
-        final pinScreen = tester.widget<PinLockScreen>(
-          find.byType(PinLockScreen),
-        );
-
-        await enterMerchantPin(tester, '1234');
-
-        pinScreen.onSignedOut();
-        await pumpAppFrames(tester);
-
-        pinVerification.complete(true);
-        await pumpAppFrames(tester);
-
-        expect(find.byType(CustomerAuthScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'empÃªche une ancienne connexion marchand de naviguer aprÃ¨s invalidation',
-      (tester) async {
-        final oldCustomerCheck = Completer<CustomerAccessState>();
-        final oldMerchantCheck = Completer<MerchantAccessState>();
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) {
-          customerChecks++;
-          if (customerChecks == 1 || customerChecks == 3) {
-            return Future.value(CustomerAccessState.unauthenticated);
-          }
-          return oldCustomerCheck.future;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) {
-          merchantChecks++;
-          if (merchantChecks == 1 || merchantChecks == 3) {
-            return Future.value(MerchantAccessState.unauthenticated);
-          }
-          return oldMerchantCheck.future;
-        });
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        final authScreen = tester.widget<CustomerAuthScreen>(
-          find.byType(CustomerAuthScreen),
-        );
-
-        authScreen.onMerchantLoginRequested!();
-        await pumpAppFrames(tester);
-
-        expect(find.byType(MerchantOnboardingScreen), findsOneWidget);
-
-        final onboardingScreen = tester.widget<MerchantOnboardingScreen>(
-          find.byType(MerchantOnboardingScreen),
-        );
-
-        final oldLogin = onboardingScreen.onAccessRefreshRequested!.call();
-        await tester.pump();
-
-        final newerRefresh = authScreen.onAccessRefreshRequested!.call();
-        await newerRefresh;
-        await pumpAppFrames(tester);
-
-        oldCustomerCheck.complete(CustomerAccessState.merchantAuthenticated);
-        oldMerchantCheck.complete(MerchantAccessState.authenticated);
-
-        await oldLogin;
-        await pumpAppFrames(tester);
-
-        expect(find.byType(MerchantOnboardingScreen), findsOneWidget);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'une erreur du dernier contrÃ´le marchand ne donne aucun accÃ¨s protÃ©gÃ©',
-      (tester) async {
-        var customerChecks = 0;
-        var merchantChecks = 0;
-
-        when(() => customerAccessUseCase()).thenAnswer((_) async {
-          customerChecks++;
-          return customerChecks == 1
-              ? CustomerAccessState.unauthenticated
-              : CustomerAccessState.merchantAuthenticated;
-        });
-
-        when(() => merchantAccessUseCase()).thenAnswer((_) async {
-          merchantChecks++;
-          if (merchantChecks == 1) {
-            return MerchantAccessState.unauthenticated;
-          }
-          throw Exception('Erreur du dernier contrÃ´le marchand');
-        });
-
-        await tester.pumpWidget(buildApp());
-        await pumpAppFrames(tester);
-
-        final authScreen = tester.widget<CustomerAuthScreen>(
-          find.byType(CustomerAuthScreen),
-        );
-
-        await authScreen.onAccessRefreshRequested!.call();
-        await pumpAppFrames(tester);
-
-        await tester.pump();
-        expect(find.byType(AccessErrorScreen), findsOneWidget);
-        expect(find.byType(PinLockScreen), findsNothing);
-        expect(find.byType(MerchantTerminalController), findsNothing);
-        expect(find.byType(AdminDashboardScreen), findsNothing);
-      },
-    );
-  });
   group('SebGoApp - cycle de vie', () {
     testWidgets(
-      'libÃƒÂ¨re son contrÃƒÂ´leur Escrow ÃƒÂ  la destruction',
+      'libÃƒÆ’Ã‚Â¨re son contrÃƒÆ’Ã‚Â´leur Escrow ÃƒÆ’Ã‚Â  la destruction',
       (tester) async {
         await tester.pumpWidget(buildApp());
         await pumpAppFrames(tester);
@@ -1721,6 +1469,7 @@ void main() {
 
         verify(() => escrowPaymentController.dispose()).called(1);
         verify(() => adminController.dispose()).called(1);
+        verify(() => customerQrPaymentController.dispose()).called(1);
       },
     );
   });

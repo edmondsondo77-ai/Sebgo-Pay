@@ -1,7 +1,17 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:sebgo_pay/app/sebgo_app_dependencies.dart';
+import 'package:sebgo_pay/core/notifications/presentation/controllers/notification_coordinator.dart';
+import 'package:sebgo_pay/core/notifications/data/services/firebase_push_notification_service.dart';
+import 'package:sebgo_pay/core/notifications/data/services/noop_push_notification_service.dart';
+import 'package:sebgo_pay/core/notifications/domain/services/push_notification_service.dart';
+import 'package:sebgo_pay/core/config/supabase_config.dart';
+import 'package:sebgo_pay/core/notifications/data/datasources/push_installation_remote_datasource.dart';
+import 'package:sebgo_pay/core/notifications/data/datasources/push_test_remote_datasource.dart';
+import 'package:sebgo_pay/core/notifications/domain/services/staging_push_test_capability.dart';
+import 'package:sebgo_pay/core/notifications/data/services/push_installation_manager.dart';
 
 import 'package:sebgo_pay/features/admin/data/datasources/admin_remote_datasource.dart';
 import 'package:sebgo_pay/features/admin/data/repositories/admin_repository_impl.dart';
@@ -61,7 +71,12 @@ import 'package:sebgo_pay/features/customer/data/repositories/customer_repositor
 import 'package:sebgo_pay/features/customer/domain/repositories/customer_repository.dart';
 import 'package:sebgo_pay/features/customer/domain/usecases/get_current_customer_profile_usecase.dart';
 import 'package:sebgo_pay/features/customer/domain/usecases/complete_customer_registration_usecase.dart';
+import 'package:sebgo_pay/features/customer/domain/usecases/get_customer_qr_merchant_identity.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
+import 'package:sebgo_pay/features/customer/presentation/controllers/customer_qr_payment_controller.dart';
+import 'package:sebgo_pay/features/customer/domain/usecases/create_customer_qr_payment_invoice.dart';
+import 'package:sebgo_pay/features/customer/data/repositories/customer_qr_payment_repository_impl.dart';
+import 'package:sebgo_pay/features/customer/data/datasources/customer_qr_payment_remote_datasource.dart';
 
 // ============================================================
 // TERMINAL - DATA
@@ -104,15 +119,21 @@ import 'package:sebgo_pay/features/escrow/domain/usecase/get_public_escrow.dart'
 import 'package:sebgo_pay/features/escrow/domain/usecase/initiate_escrow_payment.dart';
 import 'package:sebgo_pay/features/escrow/presentation/controllers/escrow_payment_controller.dart';
 
-/// Assemble les dÃƒÆ’Ã‚Â©pendances utilisÃƒÆ’Ã‚Â©es par l'application.
+/// Assemble les dÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©pendances utilisÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©es par l'application.
 ///
-/// Les implÃƒÆ’Ã‚Â©mentations concrÃƒÆ’Ã‚Â¨tes sont construites ici.
-/// Les UseCases dÃƒÆ’Ã‚Â©pendent uniquement des contrats Domain.
-class InjectionContainer implements SebGoAppDependencies {
+/// Les implÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©mentations concrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¨tes sont construites ici.
+/// Les UseCases dÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©pendent uniquement des contrats Domain.
+class InjectionContainer
+    implements SebGoAppDependencies, StagingPushTestCapability {
   final SupabaseClient _client;
 
+  late final PushNotificationService _pushNotificationService = kIsWeb
+      ? NoopPushNotificationService()
+      : FirebasePushNotificationService();
+
   // AUTH
-  final AuthSessionRepository _authSessionRepository;
+  late final AuthSessionRepository _authSessionRepository;
+  late final PushInstallationManager? _pushInstallationManager;
   final AccountPinRepository _accountPinRepository;
   final MerchantOnboardingRepository _merchantOnboardingRepository;
 
@@ -129,12 +150,9 @@ class InjectionContainer implements SebGoAppDependencies {
   // ADMIN
   final AdminRepository _adminRepository;
 
-  /// Initialise les repositories et leurs sources de donnÃƒÆ’Ã‚Â©es.
+  /// Initialise les repositories et leurs sources de donnÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©es.
   InjectionContainer(SupabaseClient client)
       : _client = client,
-        _authSessionRepository = AuthSessionRepositoryImpl(
-          AuthSessionRemoteDataSource(client),
-        ),
         _accountPinRepository = AccountPinRepositoryImpl(
           AccountPinRemoteDataSource(client),
         ),
@@ -157,13 +175,30 @@ class InjectionContainer implements SebGoAppDependencies {
         ),
         _adminRepository = AdminRepositoryImpl(
           AdminRemoteDataSource(client),
-        );
+        ) {
+    final platform = _supportedPushPlatform();
+
+    _pushInstallationManager = platform == null
+        ? null
+        : PushInstallationManager(
+            pushService: _pushNotificationService,
+            remoteDataSource: PushInstallationRemoteDataSource(client),
+            platform: platform,
+          );
+
+    _authSessionRepository = AuthSessionRepositoryImpl(
+      AuthSessionRemoteDataSource(
+        client,
+        pushInstallationLifecycle: _pushInstallationManager,
+      ),
+    );
+  }
 
   // ==========================================================
   // AUTH - CONTROLLERS
   // ==========================================================
 
-  /// Construit le contrÃƒÆ’Ã‚Â´leur partagÃƒÆ’Ã‚Â© de session et d'authentification.
+  /// Construit le contrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´leur partagÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â© de session et d'authentification.
   @override
   AuthSessionController createAuthSessionController() {
     return AuthSessionController(
@@ -179,7 +214,7 @@ class InjectionContainer implements SebGoAppDependencies {
     );
   }
 
-  /// Construit le contrÃƒÆ’Ã‚Â´leur d'authentification client.
+  /// Construit le contrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´leur d'authentification client.
   @override
   CustomerController createCustomerController() {
     return CustomerController(
@@ -190,7 +225,7 @@ class InjectionContainer implements SebGoAppDependencies {
     );
   }
 
-  /// Construit le contrÃƒÆ’Ã‚Â´leur d'authentification marchand.
+  /// Construit le contrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´leur d'authentification marchand.
   @override
   MerchantOnboardingController createMerchantOnboardingController() {
     return MerchantOnboardingController(
@@ -208,7 +243,7 @@ class InjectionContainer implements SebGoAppDependencies {
     );
   }
 
-  /// Construit le cas d'utilisation de vÃƒÆ’Ã‚Â©rification de l'accÃƒÆ’Ã‚Â¨s marchand.
+  /// Construit le cas d'utilisation de vÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©rification de l'accÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¨s marchand.
   @override
   CheckMerchantAccessUseCase createMerchantAccessUseCase() {
     return CheckMerchantAccessUseCase(
@@ -223,7 +258,7 @@ class InjectionContainer implements SebGoAppDependencies {
     );
   }
 
-  /// Construit le contrÃƒÆ’Ã‚Â´le d'accÃƒÆ’Ã‚Â¨s client.
+  /// Construit le contrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´le d'accÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¨s client.
   @override
   CheckCustomerAccessUseCase createCustomerAccessUseCase() {
     return CheckCustomerAccessUseCase(
@@ -237,6 +272,19 @@ class InjectionContainer implements SebGoAppDependencies {
   // ==========================================================
 
   /// Construit le cas d'utilisation du terminal marchand.
+  @override
+  CustomerQrPaymentController createCustomerQrPaymentController() {
+    final repository = CustomerQrPaymentRepositoryImpl(
+      CustomerQrPaymentRemoteDataSource(_client),
+    );
+
+    return CustomerQrPaymentController(
+      createCustomerQrPaymentInvoice:
+          CreateCustomerQrPaymentInvoice(repository),
+      getCustomerQrMerchantIdentity: GetCustomerQrMerchantIdentity(repository),
+    );
+  }
+
   @override
   ProcessTerminalActionUsecase createTerminalActionUseCase() {
     return ProcessTerminalActionUsecase(
@@ -266,7 +314,7 @@ class InjectionContainer implements SebGoAppDependencies {
   // ESCROW - CONTROLLERS
   // ==========================================================
 
-  /// Construit le contrÃƒÆ’Ã‚Â´leur de paiement Escrow.
+  /// Construit le contrÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´leur de paiement Escrow.
   @override
   EscrowPaymentController createEscrowPaymentController() {
     return EscrowPaymentController(
@@ -291,6 +339,78 @@ class InjectionContainer implements SebGoAppDependencies {
           ListMerchantApplicationsUseCase(_adminRepository),
       reviewApplicationUseCase:
           ReviewMerchantApplicationUseCase(_adminRepository),
+    );
+  }
+
+  @override
+  bool get isStagingPushTestAvailable {
+    if (SupabaseConfig.environment != AppEnvironment.staging) {
+      return false;
+    }
+
+    return Uri.tryParse(SupabaseConfig.url)?.host ==
+        'hekiswqvcfkbnhbqrzzd.supabase.co';
+  }
+
+  @override
+  Future<void> activateStagingPushInstallation() async {
+    if (!isStagingPushTestAvailable || _pushInstallationManager == null) {
+      throw StateError('Activation FCM rÃ©servÃ©e Ã  Staging Android/iOS.');
+    }
+
+    final activated = await _pushInstallationManager.activate();
+    if (!activated) {
+      throw StateError('Association FCM non confirmÃ©e.');
+    }
+  }
+
+  @override
+  Future<void> sendStagingPushTest() async {
+    if (!isStagingPushTestAvailable) {
+      throw StateError('Le test FCM est rÃ©servÃ© Ã  Staging.');
+    }
+    if (_pushInstallationManager == null) {
+      throw StateError('Installation FCM mobile indisponible.');
+    }
+
+    await _pushInstallationManager.waitForPendingOperations();
+    if (_pushInstallationManager.lastOperationError != null) {
+      throw StateError('Association FCM non confirmÃ©e.');
+    }
+
+    await PushTestRemoteDataSource(_client).send();
+  }
+
+  String? _supportedPushPlatform() {
+    if (SupabaseConfig.environment != AppEnvironment.staging) {
+      return null;
+    }
+
+    final uri = Uri.tryParse(SupabaseConfig.url);
+
+    if (uri?.host != 'hekiswqvcfkbnhbqrzzd.supabase.co') {
+      return null;
+    }
+
+    if (kIsWeb) return null;
+
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'android';
+      case TargetPlatform.iOS:
+        return 'ios';
+      default:
+        return null;
+    }
+  }
+
+  @override
+  NotificationCoordinator createNotificationCoordinator() {
+    return NotificationCoordinator(
+      pushNotificationService: _pushNotificationService,
+      authStateChanges: _client.auth.onAuthStateChange,
+      installationLifecycle: _pushInstallationManager,
+      initialUserId: _client.auth.currentUser?.id,
     );
   }
 

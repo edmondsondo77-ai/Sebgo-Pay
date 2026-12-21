@@ -69,9 +69,7 @@ void main() {
       submittedData = {};
     });
 
-    testWidgets(
-        'affiche correctement lÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢espace client',
-        (tester) async {
+    testWidgets('affiche correctement l’espace client', (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
@@ -83,8 +81,7 @@ void main() {
           find.byIcon(Icons.account_balance_wallet_outlined), findsOneWidget);
     });
 
-    testWidgets(
-        'informe le client que son PIN personnel est conservÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
+    testWidgets('informe le client que son PIN personnel est conservé',
         (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
@@ -133,9 +130,7 @@ void main() {
       expect(submittedData, isEmpty);
     });
 
-    testWidgets(
-        'refuse une demande sans type dÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢activitÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©',
-        (tester) async {
+    testWidgets('refuse une demande sans type d’activité', (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
@@ -159,8 +154,7 @@ void main() {
       expect(submittedData, isEmpty);
     });
 
-    testWidgets(
-        'soumet une demande avec les informations renseignÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©es',
+    testWidgets('soumet une demande avec les informations renseignées',
         (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
@@ -229,8 +223,7 @@ void main() {
       expect(submittedData['businessDescription'], isNull);
     });
 
-    testWidgets('affiche un message si la soumission ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©choue',
-        (tester) async {
+    testWidgets('affiche un message si la soumission échoue', (tester) async {
       await tester.pumpWidget(
         buildTestWidget(
           onSubmitMerchantApplication: ({
@@ -239,7 +232,7 @@ void main() {
             String? registrationNumber,
             String? businessDescription,
           }) async {
-            throw Exception('Erreur rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©seau');
+            throw Exception('Erreur réseau');
           },
         ),
       );
@@ -268,9 +261,7 @@ void main() {
       expect(find.text('Annuler'), findsOneWidget);
     });
 
-    testWidgets(
-        'permet dÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢annuler la demande marchand',
-        (tester) async {
+    testWidgets('permet d’annuler la demande marchand', (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
 
@@ -286,7 +277,7 @@ void main() {
     });
 
     testWidgets(
-      'dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©sactive les actions pendant la soumission et confirme le succÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s',
+      'désactive les actions pendant la soumission et confirme le succès',
       (tester) async {
         final completer = Completer<String>();
         var submissionCalls = 0;
@@ -474,6 +465,9 @@ void main() {
 
       expect(signOutCalls, 1);
 
+      await tester.ensureVisible(find.text('Se déconnecter'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Se déconnecter'));
       await tester.pump();
 
@@ -510,6 +504,41 @@ void main() {
       expect(find.text('Motif : Documents illisibles'), findsOneWidget);
       expect(find.text('Devenir marchand'), findsOneWidget);
       expect(find.text('Actualiser mon dossier'), findsOneWidget);
+    });
+
+    testWidgets('actualise le dossier au retour au premier plan',
+        (tester) async {
+      var calls = 0;
+
+      await tester.pumpWidget(
+        buildTestWidget(
+          onLoadMerchantOnboardingRequest: () async {
+            calls++;
+
+            if (calls == 1) {
+              return makeOnboardingRequest(status: 'PENDING');
+            }
+
+            return makeOnboardingRequest(
+              status: 'REJECTED',
+              rejectionReason: 'Documents illisibles',
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+      expect(find.text('Demande en attente de validation'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('Demande non approuvée'), findsOneWidget);
+      expect(find.text('Motif : Documents illisibles'), findsOneWidget);
     });
 
     testWidgets('actualise PENDING vers APPROVED', (tester) async {
@@ -617,6 +646,145 @@ void main() {
       expect(find.text('Actualiser mon dossier'), findsOneWidget);
     });
 
+    testWidgets('détecte automatiquement le rejet après 30 secondes',
+        (tester) async {
+      var calls = 0;
+
+      await tester.pumpWidget(
+        buildTestWidget(
+          onLoadMerchantOnboardingRequest: () async {
+            calls++;
+            if (calls == 1) {
+              return makeOnboardingRequest(status: 'PENDING');
+            }
+            return makeOnboardingRequest(
+              status: 'REJECTED',
+              rejectionReason: 'Documents illisibles',
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+      expect(find.text('Demande en attente de validation'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('Demande non approuvée'), findsOneWidget);
+      expect(find.text('Motif : Documents illisibles'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+    });
+
+    testWidgets(
+        'détecte automatiquement l’approbation et synchronise les accès',
+        (tester) async {
+      var calls = 0;
+      var callbackCalls = 0;
+
+      await tester.pumpWidget(
+        buildTestWidget(
+          onLoadMerchantOnboardingRequest: () async {
+            calls++;
+            return makeOnboardingRequest(
+              status: calls == 1 ? 'PENDING' : 'APPROVED',
+            );
+          },
+          onMerchantStatusRefreshed: () async {
+            callbackCalls++;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(callbackCalls, 1);
+      expect(find.text('Demande approuvée'), findsOneWidget);
+      expect(find.text('Devenir marchand'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(callbackCalls, 1);
+    });
+
+    testWidgets('suspend le polling en arrière-plan et reprend au retour',
+        (tester) async {
+      var calls = 0;
+
+      await tester.pumpWidget(
+        buildTestWidget(
+          onLoadMerchantOnboardingRequest: () async {
+            calls++;
+            return makeOnboardingRequest(status: 'PENDING');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(calls, 3);
+    });
+
+    testWidgets('conserve le statut en attente et continue après erreur réseau',
+        (tester) async {
+      var calls = 0;
+
+      await tester.pumpWidget(
+        buildTestWidget(
+          onLoadMerchantOnboardingRequest: () async {
+            calls++;
+            if (calls == 1) {
+              return makeOnboardingRequest(status: 'PENDING');
+            }
+            if (calls == 2) {
+              throw Exception('Erreur réseau');
+            }
+            return makeOnboardingRequest(
+              status: 'REJECTED',
+              rejectionReason: 'Pièce non valide',
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('Demande en attente de validation'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(calls, 3);
+      expect(find.text('Demande non approuvée'), findsOneWidget);
+      expect(find.text('Motif : Pièce non valide'), findsOneWidget);
+    });
     testWidgets('ne met pas à jour un widget détruit', (tester) async {
       final completer = Completer<MerchantOnboardingRequest?>();
 

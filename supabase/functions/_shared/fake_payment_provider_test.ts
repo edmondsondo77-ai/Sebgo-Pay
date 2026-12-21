@@ -16,9 +16,12 @@ const request = {
 };
 
 Deno.test("Fake exige explicitement un environnement local", () => {
-  const provider = new FakePaymentProvider((name) =>
-    name === "APP_ENV" ? "local" : undefined
-  );
+  const provider = new FakePaymentProvider((name) => {
+    if (name === "APP_ENV") return "local";
+    if (name === "PAYMENT_PROVIDER") return "FAKE";
+    if (name === "SUPABASE_URL") return "http://kong:8000";
+    return undefined;
+  });
 
   provider.validateConfiguration();
 });
@@ -56,9 +59,12 @@ Deno.test("Fake refuse un environnement déployé", () => {
 });
 
 Deno.test("Fake crée uniquement une tentative PENDING", async () => {
-  const provider = new FakePaymentProvider((name) =>
-    name === "APP_ENV" ? "local" : undefined
-  );
+  const provider = new FakePaymentProvider((name) => {
+    if (name === "APP_ENV") return "local";
+    if (name === "PAYMENT_PROVIDER") return "FAKE";
+    if (name === "SUPABASE_URL") return "http://kong:8000";
+    return undefined;
+  });
 
   const result = await provider.createPayment(request);
 
@@ -69,4 +75,41 @@ Deno.test("Fake crée uniquement une tentative PENDING", async () => {
   );
   assertEquals(result.redirectUrl, null);
   assertEquals(result.expiresAt, null);
+});
+
+Deno.test("Fake accepte le staging explicitement configuré", () => {
+  const provider = new FakePaymentProvider((name) => {
+    if (name === "APP_ENV") return "staging";
+    if (name === "PAYMENT_PROVIDER") return "FAKE";
+    if (name === "SUPABASE_URL") {
+      return "https://hekiswqvcfkbnhbqrzzd.supabase.co";
+    }
+    if (name === "DENO_DEPLOYMENT_ID") {
+      return "hekiswqvcfkbnhbqrzzd_fake-payment-confirmation_1";
+    }
+    return undefined;
+  });
+
+  provider.validateConfiguration();
+});
+
+Deno.test("Fake refuse le projet de production", () => {
+  const provider = new FakePaymentProvider((name) => {
+    if (name === "APP_ENV") return "staging";
+    if (name === "PAYMENT_PROVIDER") return "FAKE";
+    if (name === "SUPABASE_URL") {
+      return "https://ectruwhkrwnnzmpnyiue.supabase.co";
+    }
+    if (name === "DENO_DEPLOYMENT_ID") return "production-deployment";
+    return undefined;
+  });
+
+  let rejected = false;
+  try {
+    provider.validateConfiguration();
+  } catch {
+    rejected = true;
+  }
+
+  assertEquals(rejected, true);
 });

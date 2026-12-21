@@ -5,6 +5,15 @@
     }
 }
 
+
+// Répertoire de compilation commun attendu par Flutter.
+def newBuildDir = rootProject.layout.projectDirectory.dir("../build")
+rootProject.layout.buildDirectory.set(newBuildDir)
+
+subprojects {
+    def newSubprojectBuildDir = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.set(newSubprojectBuildDir)
+}
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }

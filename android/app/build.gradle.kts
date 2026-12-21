@@ -1,6 +1,7 @@
  plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -8,7 +9,7 @@ android {
     namespace = "com.example.sebgo_new"
     
     compileSdk = 36
-    ndkVersion = "25.1.8937393"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -63,14 +64,6 @@ kotlin {
 
 flutter {
     source = "../.."
-}
-
-tasks.withType<com.android.build.gradle.internal.tasks.StripDebugSymbolsTask>().configureEach {
-    enabled = false
-}
-
-tasks.withType<com.android.build.gradle.internal.tasks.StripDebugSymbolsTask>().configureEach {
-    enabled = false
 }
 
 tasks.withType<com.android.build.gradle.internal.tasks.ExtractNativeDebugMetadataTask>().configureEach {

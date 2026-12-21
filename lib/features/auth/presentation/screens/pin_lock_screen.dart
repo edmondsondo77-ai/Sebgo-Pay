@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -11,8 +11,13 @@ class PinLockScreen extends StatefulWidget {
   final MerchantOnboardingController controller;
 
   final VoidCallback onUnlocked;
+  final Future<bool> Function()? onBeforeUnlock;
   final bool Function()? isSessionValid;
   final VoidCallback onSignedOut;
+
+  /// Permet de déverrouiller un espace sans ouvrir le terminal.
+  /// Le comportement marchand reste activé par défaut.
+  final bool navigateToTerminal;
 
   const PinLockScreen({
     super.key,
@@ -20,8 +25,10 @@ class PinLockScreen extends StatefulWidget {
     required this.currentMode,
     required this.controller,
     required this.onUnlocked,
+    this.onBeforeUnlock,
     this.isSessionValid,
     required this.onSignedOut,
+    this.navigateToTerminal = true,
   });
 
   @override
@@ -61,6 +68,21 @@ class _PinLockScreenState extends State<PinLockScreen> {
     if (!_isCurrentSession) return;
 
     if (accessState == MerchantAccessState.authenticated) {
+      if (!widget.navigateToTerminal && widget.onBeforeUnlock != null) {
+        final authorized = await widget.onBeforeUnlock!();
+
+        if (!_isCurrentSession) return;
+
+        if (!authorized) {
+          setState(() {
+            _pin = '';
+            _message = 'Vos droits administrateur ne sont plus valides. '
+                'Veuillez vous reconnecter ou contacter le support.';
+          });
+          return;
+        }
+      }
+
       _navigateToTerminal();
       return;
     }
@@ -209,6 +231,9 @@ class _PinLockScreenState extends State<PinLockScreen> {
     if (!_isCurrentSession) return;
 
     widget.onUnlocked();
+
+    // L'espace administrateur ne doit pas ouvrir le terminal.
+    if (!widget.navigateToTerminal) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_isCurrentSession) return;

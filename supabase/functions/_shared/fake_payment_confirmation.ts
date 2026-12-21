@@ -1,3 +1,5 @@
+import { assertFakeEnvironment } from "./fake_environment.ts";
+
 export type ConfirmationDependencies = {
   getEnv(name: string): string | undefined;
   confirm(
@@ -29,25 +31,23 @@ export function createFakePaymentConfirmationHandler(
   dependencies: ConfirmationDependencies,
 ) {
   return async (request: Request): Promise<Response> => {
-    const environment = (
-      dependencies.getEnv("APP_ENV") ?? ""
-    ).trim().toLowerCase();
+    const selectedProvider = (
+      dependencies.getEnv("PAYMENT_PROVIDER") ?? ""
+    ).trim().toUpperCase();
 
-    const deploymentId = (
-      dependencies.getEnv("DENO_DEPLOYMENT_ID") ?? ""
-    ).trim();
+    if (selectedProvider !== "FAKE") {
+      return json({ error: "FAKE_PROVIDER_NOT_SELECTED" }, 403);
+    }
+
+    try {
+      assertFakeEnvironment(dependencies.getEnv);
+    } catch {
+      return json({ error: "FAKE_CONFIRMATION_DISABLED" }, 403);
+    }
 
     const secret = (
       dependencies.getEnv("FAKE_PAYMENT_CONFIRMATION_SECRET") ?? ""
     ).trim();
-
-    if (environment !== "local" && environment !== "development") {
-      return json({ error: "FAKE_CONFIRMATION_DISABLED" }, 403);
-    }
-
-    if (deploymentId.length > 0) {
-      return json({ error: "DEPLOYED_ENVIRONMENT_FORBIDDEN" }, 403);
-    }
 
     if (!secret) {
       return json({ error: "FAKE_CONFIRMATION_SECRET_NOT_CONFIGURED" }, 503);

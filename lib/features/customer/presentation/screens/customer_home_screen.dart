@@ -1,8 +1,89 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:sebgo_pay/features/auth/domain/entities/merchant_onboarding_request.dart';
+import 'package:sebgo_pay/features/customer/presentation/controllers/customer_qr_payment_controller.dart';
+import 'package:sebgo_pay/features/escrow/presentation/controllers/escrow_payment_controller.dart';
+import 'package:sebgo_pay/features/escrow/presentation/screens/escrow_payment_screen.dart';
+import 'package:sebgo_pay/features/terminal/presentation/navigation/terminal_navigator.dart';
 
 /// Espace d'accueil du client authentifié.
+class _QrPaymentAmountDialog extends StatefulWidget {
+  const _QrPaymentAmountDialog({
+    required this.merchantLabel,
+    required this.businessType,
+  });
+
+  final String merchantLabel;
+
+  final String businessType;
+  @override
+  State<_QrPaymentAmountDialog> createState() => _QrPaymentAmountDialogState();
+}
+
+class _QrPaymentAmountDialogState extends State<_QrPaymentAmountDialog> {
+  late final TextEditingController _amountController;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Montant du paiement'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Marchand : ${widget.merchantLabel}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Activite : ',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _amountController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Montant en XOF',
+              hintText: 'Ex. : 5000',
+              prefixIcon: Icon(Icons.payments_outlined),
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.of(context).pop(_amountController.text.trim());
+          },
+          child: const Text('Continuer'),
+        ),
+      ],
+    );
+  }
+}
+
 class CustomerHomeScreen extends StatefulWidget {
   final Future<void> Function() onSignOut;
 
@@ -17,6 +98,9 @@ class CustomerHomeScreen extends StatefulWidget {
       onLoadMerchantOnboardingRequest;
 
   final Future<void> Function()? onMerchantStatusRefreshed;
+  final TerminalNavigator? terminalNavigator;
+  final CustomerQrPaymentController? qrPaymentController;
+  final EscrowPaymentController? escrowPaymentController;
 
   const CustomerHomeScreen({
     super.key,
@@ -24,29 +108,106 @@ class CustomerHomeScreen extends StatefulWidget {
     required this.onSubmitMerchantApplication,
     required this.onLoadMerchantOnboardingRequest,
     this.onMerchantStatusRefreshed,
+    this.terminalNavigator,
+    this.qrPaymentController,
+    this.escrowPaymentController,
   });
 
   @override
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
 }
 
-class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
+class _CustomerHomeScreenState extends State<CustomerHomeScreen>
+    with WidgetsBindingObserver {
   MerchantOnboardingRequest? _request;
   bool _isLoadingRequest = true;
   bool _requestLoadInFlight = false;
   int _requestLoadGeneration = 0;
+  Timer? _requestPollingTimer;
+  bool _isAppInForeground = true;
   bool _awaitingSubmittedRequest = false;
   String? _loadError;
+  String? _pendingMerchantId;
+  int? _pendingQrAmount;
+
+  late final ScrollController _scrollController;
+  bool _showScrollHint = false;
+
+  void _updateScrollHint() {
+    if (!mounted || !_scrollController.hasClients) return;
+
+    final position = _scrollController.position;
+    final shouldShow = position.maxScrollExtent > position.pixels + 24;
+
+    if (_showScrollHint != shouldShow) {
+      setState(() => _showScrollHint = shouldShow);
+    }
+  }
+
+  bool _handleScrollMetrics(ScrollMetricsNotification notification) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _updateScrollHint();
+    });
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController()..addListener(_updateScrollHint);
+    WidgetsBinding.instance.addObserver(this);
     _loadRequest();
+  }
+
+  void _updateRequestPolling() {
+    final isPending = _request?.requestStatus.trim().toUpperCase() == 'PENDING';
+    final shouldPoll = mounted && _isAppInForeground && isPending;
+
+    if (!shouldPoll) {
+      _requestPollingTimer?.cancel();
+      _requestPollingTimer = null;
+      return;
+    }
+
+    _requestPollingTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) {
+        if (!mounted ||
+            !_isAppInForeground ||
+            _requestLoadInFlight ||
+            _request?.requestStatus.trim().toUpperCase() != 'PENDING') {
+          return;
+        }
+        _loadRequest(isAutomaticRefresh: true);
+      },
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppInForeground = state == AppLifecycleState.resumed;
+    _updateRequestPolling();
+
+    if (_isAppInForeground) {
+      _loadRequest(isManualRefresh: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _requestPollingTimer?.cancel();
+    _requestPollingTimer = null;
+    WidgetsBinding.instance.removeObserver(this);
+    _scrollController
+      ..removeListener(_updateScrollHint)
+      ..dispose();
+    super.dispose();
   }
 
   Future<void> _loadRequest({
     bool afterSubmission = false,
     bool isManualRefresh = false,
+    bool isAutomaticRefresh = false,
   }) async {
     if (!mounted || _requestLoadInFlight) return;
 
@@ -77,10 +238,12 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         }
       });
 
+      _updateRequestPolling();
+
       final isApproved =
           request?.requestStatus.trim().toUpperCase() == 'APPROVED';
 
-      if (isManualRefresh && isApproved) {
+      if ((isManualRefresh || isAutomaticRefresh) && isApproved) {
         try {
           await widget.onMerchantStatusRefreshed?.call();
         } catch (_) {
@@ -109,6 +272,297 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         });
       }
     }
+  }
+
+  Future<void> _startQrPayment() async {
+    final navigator = widget.terminalNavigator;
+    final controller = widget.qrPaymentController;
+
+    if (navigator == null || controller == null) return;
+
+    if (controller.isCreating ||
+        controller.isCreated ||
+        controller.requiresVerification ||
+        controller.isLookingUpMerchant) {
+      return;
+    }
+
+    final merchantId = await navigator.scanQr(context);
+
+    if (!mounted || merchantId == null || merchantId.trim().isEmpty) {
+      return;
+    }
+
+    final normalizedMerchantId = merchantId.trim();
+    final identity = await controller.getMerchantIdentity(
+      normalizedMerchantId,
+    );
+
+    if (!mounted) return;
+
+    if (identity == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            controller.merchantLookupError ??
+                'Impossible de vérifier ce marchand.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    _pendingMerchantId = normalizedMerchantId;
+
+    final amountText = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _QrPaymentAmountDialog(
+        merchantLabel: identity.businessName,
+        businessType: identity.businessType,
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (amountText == null) {
+      _pendingMerchantId = null;
+      return;
+    }
+
+    final amount = int.tryParse(amountText);
+
+    if (amount == null || amount <= 0) {
+      _pendingMerchantId = null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Veuillez saisir un montant entier supérieur à zéro.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    _pendingQrAmount = amount;
+    await _createQrInvoice();
+  }
+
+  Future<void> _createQrInvoice() async {
+    final controller = widget.qrPaymentController;
+    final escrowController = widget.escrowPaymentController;
+    final merchantId = _pendingMerchantId;
+    final amount = _pendingQrAmount;
+
+    if (controller == null ||
+        merchantId == null ||
+        amount == null ||
+        amount <= 0) {
+      return;
+    }
+
+    setState(() {});
+
+    final invoice = await controller.createInvoice(
+      merchantId: merchantId,
+      amount: amount,
+      currency: 'XOF',
+    );
+
+    if (!mounted) return;
+
+    if (invoice != null && escrowController != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => EscrowPaymentScreen(
+            paymentToken: invoice.paymentToken,
+            controller: escrowController,
+            ownsController: false,
+          ),
+        ),
+      );
+    }
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _retryQrInvoice() async {
+    final controller = widget.qrPaymentController;
+
+    if (controller == null || !controller.requiresVerification) return;
+
+    // Le contrôleur reste la source de vérité, même après recréation de l'Ã©cran.
+    _pendingMerchantId = controller.pendingMerchantId;
+    _pendingQrAmount = controller.pendingAmount;
+
+    await _createQrInvoice();
+  }
+
+  String _maskMerchantId(String merchantId) {
+    final normalized = merchantId.trim();
+
+    if (normalized.length <= 12) return normalized;
+
+    return '${normalized.substring(0, 8)}...'
+        '${normalized.substring(normalized.length - 4)}';
+  }
+
+  Widget _buildQrPaymentSection() {
+    final controller = widget.qrPaymentController;
+
+    if (controller == null || widget.terminalNavigator == null) {
+      return const SizedBox.shrink();
+    }
+
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final colors = Theme.of(context).colorScheme;
+        final invoice = controller.invoice;
+        final pendingMerchantId =
+            _pendingMerchantId ?? controller.pendingMerchantId;
+        final pendingAmount = _pendingQrAmount ?? controller.pendingAmount;
+
+        Widget content;
+
+        if (controller.isCreating) {
+          content = const Row(
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 14),
+              Expanded(
+                child: Text('Création de votre facture en cours...'),
+              ),
+            ],
+          );
+        } else if (controller.isCreated && invoice != null) {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.check_circle, color: colors.primary),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Facture créée avec succès',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Montant : ${invoice.amount} ${invoice.currency}',
+              ),
+              Text('Statut : ${invoice.status}'),
+              Text(
+                'Référence : ${_maskMerchantId(invoice.transactionId)}',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'La facture est créée. Aucun paiement n’a encore été effectué.',
+              ),
+            ],
+          );
+        } else if (controller.requiresVerification) {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Vérification nécessaire',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                controller.errorMessage ??
+                    'Le résultat de la demande précédente est incertain.',
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Marchand : ${pendingMerchantId == null ? "Indisponible" : _maskMerchantId(pendingMerchantId)}',
+              ),
+              Text(
+                'Montant : ${pendingAmount ?? 0} XOF',
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _retryQrInvoice,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Vérifier la tentative précédente'),
+              ),
+              const Text(
+                'Ne modifiez pas le marchand ni le montant avant vérification.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          );
+        } else if (controller.hasError) {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                controller.errorMessage ?? 'Création de facture impossible.',
+                style: TextStyle(color: colors.error),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _startQrPayment,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Réessayer avec un QR'),
+              ),
+            ],
+          );
+        } else {
+          content = SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: _startQrPayment,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Scanner pour payer'),
+              style: ElevatedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Card(
+          color: colors.surfaceContainerLow,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Paiement par QR code',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                content,
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildRefreshButton({String label = 'Actualiser mon dossier'}) {
@@ -360,106 +814,176 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ],
       ),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 24,
-              vertical: 8,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
+        child: Column(
+          children: [
+            Expanded(
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: _handleScrollMetrics,
+                child: Center(
+                  child: SingleChildScrollView(
+                    controller: _scrollController,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
                       vertical: 8,
                     ),
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.account_balance_wallet_outlined,
-                            size: 42,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          'Bienvenue sur SebGo Pay',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Votre espace client est actif.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Card(
-                    color: colors.surfaceContainerLow,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Icon(Icons.info_outline_rounded),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Vous pouvez utiliser votre compte client pour payer. '
-                              'Votre PIN personnel reste le même si votre demande '
-                              'marchand est approuvée.',
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(18),
+                                  decoration: BoxDecoration(
+                                    color: colors.surface,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    size: 42,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Text(
+                                  'Bienvenue sur SebGo Pay',
+                                  textAlign: TextAlign.center,
+                                  style:
+                                      theme.textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: colors.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Votre espace client est actif.',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    color: colors.onPrimaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Card(
+                            color: colors.surfaceContainerLow,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side: BorderSide(color: colors.outlineVariant),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.all(18),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.info_outline_rounded),
+                                  SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      'Vous pouvez utiliser votre compte client pour payer. '
+                                      'Votre PIN personnel reste le même si votre demande '
+                                      'marchand est approuvée.',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildQrPaymentSection(),
+                          const SizedBox(height: 20),
+                          _buildOnboardingSection(context),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 52,
+                            child: OutlinedButton.icon(
+                              onPressed: widget.onSignOut,
+                              icon: const Icon(Icons.logout),
+                              label: const Text('Se déconnecter'),
+                              style: OutlinedButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  _buildOnboardingSection(context),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 52,
-                    child: OutlinedButton.icon(
-                      onPressed: widget.onSignOut,
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Se déconnecter'),
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              child: _showScrollHint
+                  ? Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        border: Border(
+                          top: BorderSide(
+                            color: colors.outlineVariant,
+                            width: 0.6,
+                          ),
+                        ),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: Center(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colors.inverseSurface,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color: colors.shadow.withValues(alpha: 0.10),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 9,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: colors.onInverseSurface,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Faites défiler pour voir plus',
+                                  style: TextStyle(
+                                    color: colors.onInverseSurface,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
         ),
       ),
     );

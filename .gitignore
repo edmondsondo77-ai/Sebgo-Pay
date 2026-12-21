@@ -66,3 +66,10 @@ supabase/.branches/
 supabase/snippets/
 *.bak*
 *.backup*
+
+# Firebase Android configuration (local, not versioned)
+/android/app/google-services.json
+
+# Exclusions SebGo Pay - artefacts locaux
+/chrome_flutter_test/
+/android/build/

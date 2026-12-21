@@ -9,7 +9,8 @@ void main() {
 
   group('SupabaseConfig', () {
     test('expose une URL et une cle publique renseignees', () {
-      expect(SupabaseConfig.url, startsWith('https://'));
+      expect(SupabaseConfig.environment, AppEnvironment.local);
+      expect(SupabaseConfig.url, 'http://127.0.0.1:54321');
       expect(SupabaseConfig.publishableKey, isNotEmpty);
     });
 

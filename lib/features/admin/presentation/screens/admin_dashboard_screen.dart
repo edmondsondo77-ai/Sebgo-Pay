@@ -2,15 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:sebgo_pay/features/admin/domain/entities/merchant_application.dart';
 import 'package:sebgo_pay/features/admin/presentation/controllers/admin_controller.dart';
+import 'package:sebgo_pay/core/notifications/presentation/screens/staging_push_test_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final AdminController controller;
   final Future<void> Function() onSignOut;
+  final Future<void> Function()? onActivateStagingPushInstallation;
+  final Future<void> Function()? onSendStagingPushTest;
 
   const AdminDashboardScreen({
     super.key,
     required this.controller,
     required this.onSignOut,
+    this.onActivateStagingPushInstallation,
+    this.onSendStagingPushTest,
   });
 
   @override
@@ -494,6 +499,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       appBar: AppBar(
         title: const Text('Administration SebGo Pay'),
         actions: [
+          if (widget.onSendStagingPushTest != null)
+            IconButton(
+              key: const ValueKey('admin-staging-fcm-test'),
+              tooltip: 'Diagnostic FCM Staging',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => StagingPushTestScreen(
+                      onActivate: widget.onActivateStagingPushInstallation!,
+                      onSendTest: widget.onSendStagingPushTest!,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.notifications_active_outlined),
+            ),
           IconButton(
             tooltip: 'Actualiser',
             onPressed: () => widget.controller.loadApplications(

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:sebgo_pay/app/app_router.dart';
 import 'package:sebgo_pay/app/sebgo_app_dependencies.dart';
+import 'package:sebgo_pay/core/notifications/presentation/controllers/notification_coordinator.dart';
+import 'package:sebgo_pay/core/notifications/domain/services/staging_push_test_capability.dart';
 import 'package:sebgo_pay/core/config/supabase_config.dart';
 import 'package:sebgo_pay/app/di/injection_container.dart';
 import 'package:sebgo_pay/core/theme/app_theme_manager.dart';
@@ -15,6 +17,7 @@ import 'package:sebgo_pay/features/admin/presentation/screens/admin_dashboard_sc
 import 'package:sebgo_pay/features/auth/domain/usecase/check_merchant_access_usecase.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
+import 'package:sebgo_pay/features/customer/presentation/controllers/customer_qr_payment_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/screens/access_denied_screen.dart';
 import 'package:sebgo_pay/features/auth/presentation/screens/access_error_screen.dart';
@@ -47,6 +50,7 @@ class SebGoApp extends StatefulWidget {
 class _SebGoAppState extends State<SebGoApp> {
   late ThemeMode _themeMode;
   late final SebGoAppDependencies _dependencies;
+  late final NotificationCoordinator _notificationCoordinator;
 
   late Future<MerchantAccessState> _merchantAccessFuture;
   late Future<CustomerAccessState> _customerAccessFuture;
@@ -54,6 +58,7 @@ class _SebGoAppState extends State<SebGoApp> {
 
   late final AuthSessionController _authSessionController;
   late final CustomerController _customerController;
+  late final CustomerQrPaymentController _customerQrPaymentController;
   late final AdminController _adminController;
   late final MerchantOnboardingController _merchantOnboardingController;
 
@@ -69,6 +74,7 @@ class _SebGoAppState extends State<SebGoApp> {
 
   MerchantAccessState? _merchantAccessState;
   bool _isTerminalUnlocked = false;
+  bool _isAdminUnlocked = false;
   int _sessionGeneration = 0;
 
   int _beginSessionTransition() => ++_sessionGeneration;
@@ -86,8 +92,13 @@ class _SebGoAppState extends State<SebGoApp> {
     _dependencies =
         widget.dependencies ?? InjectionContainer(SupabaseConfig.client);
 
+    _notificationCoordinator = _dependencies.createNotificationCoordinator();
+    _notificationCoordinator.start();
+
     _authSessionController = _dependencies.createAuthSessionController();
     _customerController = _dependencies.createCustomerController();
+    _customerQrPaymentController =
+        _dependencies.createCustomerQrPaymentController();
     _adminController = _dependencies.createAdminController();
     _merchantOnboardingController =
         _dependencies.createMerchantOnboardingController();
@@ -111,7 +122,9 @@ class _SebGoAppState extends State<SebGoApp> {
 
   @override
   void dispose() {
+    _notificationCoordinator.dispose();
     _adminController.dispose();
+    _customerQrPaymentController.dispose();
     _escrowPaymentController.dispose();
     super.dispose();
   }
@@ -125,6 +138,12 @@ class _SebGoAppState extends State<SebGoApp> {
 
   Future<bool> _checkAdminAccessSafely() async {
     try {
+      // Une verification administrateur exige une session authentifiee.
+      // Sans session, aucune RPC admin ne doit etre executee.
+      if (!await _authSessionController.hasActiveSession()) {
+        return false;
+      }
+
       return await _checkAdminAccessUseCase();
     } catch (_) {
       // Une erreur ne donne jamais de droits administrateur.
@@ -165,7 +184,7 @@ class _SebGoAppState extends State<SebGoApp> {
     return result;
   }
 
-  /// Relance les deux contrÃƒÆ’Ã‚Â´les d'accÃƒÆ’Ã‚Â¨s aprÃƒÆ’Ã‚Â¨s toute modification de session.
+  /// Relance les deux contrÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´les d'accÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s aprÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¨s toute modification de session.
   Future<void> _refreshAccess() async {
     if (!mounted) return;
 
@@ -176,6 +195,7 @@ class _SebGoAppState extends State<SebGoApp> {
 
     setState(() {
       _isTerminalUnlocked = false;
+      _isAdminUnlocked = false;
       _merchantAccessState = null;
       _merchantAccessFuture = merchantFuture;
       _customerAccessFuture = customerFuture;
@@ -223,6 +243,7 @@ class _SebGoAppState extends State<SebGoApp> {
 
     setState(() {
       _isTerminalUnlocked = false;
+      _isAdminUnlocked = false;
       _merchantAccessState = null;
       _merchantAccessFuture = _checkValidMerchantSession(generation);
       _customerAccessFuture = _checkCustomerAccessSafely();
@@ -235,19 +256,21 @@ class _SebGoAppState extends State<SebGoApp> {
 
     final generation = _beginSessionTransition();
 
-    setState(() {
-      _isTerminalUnlocked = false;
-      _merchantAccessState = null;
-    });
-
+    // Ne verrouiller l'espace administrateur qu'après une déconnexion réussie.
     await _authSessionController.signOut();
 
     if (!_isCurrentSessionGeneration(generation)) return;
 
+    setState(() {
+      _isTerminalUnlocked = false;
+      _isAdminUnlocked = false;
+      _merchantAccessState = null;
+    });
+
     await _refreshAccess();
   }
 
-  /// Ouvre le parcours rÃƒÆ’Ã‚Â©servÃƒÆ’Ã‚Â© aux comptes marchands existants.
+  /// Ouvre le parcours rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©servÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â© aux comptes marchands existants.
   Future<void> _completeMerchantLogin(BuildContext routeContext) async {
     if (!mounted || !routeContext.mounted) return;
 
@@ -258,6 +281,7 @@ class _SebGoAppState extends State<SebGoApp> {
 
     setState(() {
       _isTerminalUnlocked = false;
+      _isAdminUnlocked = false;
       _merchantAccessState = null;
       _merchantAccessFuture = merchantFuture;
       _customerAccessFuture = customerFuture;
@@ -276,13 +300,34 @@ class _SebGoAppState extends State<SebGoApp> {
 
     final merchantAccess = results[0] as MerchantAccessState;
     final customerAccess = results[1] as CustomerAccessState;
+    final adminAccess = results[2] as bool;
+
+    final hasAuthorizedMerchantAccess =
+        customerAccess == CustomerAccessState.merchantAuthenticated &&
+            merchantAccess == MerchantAccessState.authenticated;
+
+    // Le PIN a déjà été vérifié par MerchantOnboardingScreen.
+    if (adminAccess) {
+      setState(() {
+        _isAdminUnlocked = true;
+        _isTerminalUnlocked = false;
+      });
+
+      await WidgetsBinding.instance.endOfFrame;
+
+      if (!_isCurrentSessionGeneration(generation) || !routeContext.mounted) {
+        return;
+      }
+
+      Navigator.of(routeContext).pop();
+      return;
+    }
+
     final merchantId = _dependencies.getCurrentMerchantId()?.trim();
 
-    final canOpenTerminal =
-        customerAccess == CustomerAccessState.merchantAuthenticated &&
-            merchantAccess == MerchantAccessState.authenticated &&
-            merchantId != null &&
-            merchantId.isNotEmpty;
+    final canOpenTerminal = hasAuthorizedMerchantAccess &&
+        merchantId != null &&
+        merchantId.isNotEmpty;
 
     if (!canOpenTerminal) {
       Navigator.of(routeContext).pop();
@@ -290,6 +335,7 @@ class _SebGoAppState extends State<SebGoApp> {
     }
 
     setState(() => _isTerminalUnlocked = true);
+
     await WidgetsBinding.instance.endOfFrame;
 
     if (!_isCurrentSessionGeneration(generation) || !routeContext.mounted) {
@@ -355,11 +401,11 @@ class _SebGoAppState extends State<SebGoApp> {
     );
   }
 
-  /// Le rÃƒÆ’Ã‚Â´le client est vÃƒÆ’Ã‚Â©rifiÃƒÆ’Ã‚Â© en premier : un client ne passe jamais
+  /// Le rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´le client est vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©rifiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â© en premier : un client ne passe jamais
   /// par le PIN marchand lors de sa connexion normale.
-  /// VÃƒÂ©rifie les droits administrateur avant les parcours client et marchand.
+  /// VÃƒÆ’Ã‚Â©rifie les droits administrateur avant les parcours client et marchand.
   ///
-  /// Une erreur de vÃƒÂ©rification ne donne jamais accÃƒÂ¨s au tableau de bord.
+  /// Une erreur de vÃƒÆ’Ã‚Â©rification ne donne jamais accÃƒÆ’Ã‚Â¨s au tableau de bord.
   Widget _buildAdminAccessHome() {
     return FutureBuilder<bool>(
       future: _adminAccessFuture,
@@ -371,14 +417,65 @@ class _SebGoAppState extends State<SebGoApp> {
         }
 
         if (snapshot.hasError || !snapshot.hasData) {
-          // L'ÃƒÂ©chec du contrÃƒÂ´le admin ne bloque pas les autres rÃƒÂ´les.
-          // Aucun droit administrateur n'est accordÃƒÂ© par dÃƒÂ©faut.
           return _buildAccessHome();
         }
+
         if (snapshot.data == true) {
+          final adminPinGeneration = _sessionGeneration;
+
+          if (!_isAdminUnlocked) {
+            return PinLockScreen(
+              onThemeChanged: toggleTheme,
+              currentMode: _themeMode,
+              controller: _merchantOnboardingController,
+              navigateToTerminal: false,
+              onBeforeUnlock: () async {
+                if (!_isCurrentSessionGeneration(adminPinGeneration)) {
+                  return false;
+                }
+
+                final adminStillAuthorized = await _checkAdminAccessSafely();
+
+                if (!_isCurrentSessionGeneration(adminPinGeneration)) {
+                  return false;
+                }
+
+                if (!adminStillAuthorized) {
+                  setState(() {
+                    _isAdminUnlocked = false;
+                    _adminAccessFuture = Future<bool>.value(false);
+                  });
+                }
+
+                return adminStillAuthorized;
+              },
+              onUnlocked: () {
+                if (!_isCurrentSessionGeneration(adminPinGeneration)) return;
+
+                setState(() => _isAdminUnlocked = true);
+              },
+              isSessionValid: () =>
+                  _isCurrentSessionGeneration(adminPinGeneration),
+              onSignedOut: _handleSignedOut,
+            );
+          }
+
+          final stagingPushCapability =
+              _dependencies is StagingPushTestCapability
+                  ? _dependencies as StagingPushTestCapability
+                  : null;
+
           return AdminDashboardScreen(
             controller: _adminController,
             onSignOut: _signOutAndRefresh,
+            onActivateStagingPushInstallation:
+                stagingPushCapability?.isStagingPushTestAvailable == true
+                    ? stagingPushCapability!.activateStagingPushInstallation
+                    : null,
+            onSendStagingPushTest:
+                stagingPushCapability?.isStagingPushTestAvailable == true
+                    ? stagingPushCapability!.sendStagingPushTest
+                    : null,
           );
         }
 
@@ -499,6 +596,9 @@ class _SebGoAppState extends State<SebGoApp> {
       onLoadMerchantOnboardingRequest:
           _merchantOnboardingController.getMyMerchantOnboardingRequest,
       onMerchantStatusRefreshed: _handleMerchantStatusRefreshed,
+      terminalNavigator: _terminalNavigator,
+      qrPaymentController: _customerQrPaymentController,
+      escrowPaymentController: _escrowPaymentController,
     );
   }
 }

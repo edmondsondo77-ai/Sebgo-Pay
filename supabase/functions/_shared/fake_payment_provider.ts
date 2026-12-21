@@ -3,6 +3,7 @@ import {
   type PaymentProviderCreateRequest,
   type PaymentProviderCreateResult,
 } from "./payment_provider.ts";
+import { assertFakeEnvironment } from "./fake_environment.ts";
 
 export type ProviderEnvironmentReader = (
   name: string,
@@ -17,26 +18,7 @@ export class FakePaymentProvider implements PaymentProviderAdapter {
   ) {}
 
   validateConfiguration(): void {
-    const appEnvironment = (this.getEnv("APP_ENV") ?? "")
-      .trim()
-      .toLowerCase();
-
-    const deploymentId = (this.getEnv("DENO_DEPLOYMENT_ID") ?? "").trim();
-
-    if (
-      appEnvironment !== "local" &&
-      appEnvironment !== "development"
-    ) {
-      throw new Error(
-        "FAKE provider is allowed only in an explicit local/development environment.",
-      );
-    }
-
-    if (deploymentId.length > 0) {
-      throw new Error(
-        "FAKE provider is disabled in deployed Supabase Edge Functions.",
-      );
-    }
+    assertFakeEnvironment(this.getEnv);
   }
 
   async createPayment(

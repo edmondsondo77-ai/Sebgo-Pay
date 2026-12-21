@@ -2,11 +2,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Environnements disponibles pour SebGo Pay.
 ///
-/// APP_ENV accepte : current, local, staging ou production.
+/// APP_ENV accepte : local, staging ou production.
 ///
-/// current conserve temporairement le projet Supabase déjà configuré.
 enum AppEnvironment {
-  current,
   local,
   staging,
   production,
@@ -17,12 +15,8 @@ class SupabaseConfig {
 
   static const String _environmentName = String.fromEnvironment(
     'APP_ENV',
-    defaultValue: 'current',
+    defaultValue: 'local',
   );
-
-  static const String _currentUrl = "https://ectruwhkrwnnzmpnyiue.supabase.co";
-  static const String _currentPublishableKey =
-      "sb_publishable_F1-nihDsVcCYFLfPcjImog_zXldZjew";
 
   static const String _localUrl = String.fromEnvironment(
     'SUPABASE_LOCAL_URL',
@@ -31,6 +25,7 @@ class SupabaseConfig {
 
   static const String _localKey = String.fromEnvironment(
     'SUPABASE_LOCAL_PUBLISHABLE_KEY',
+    defaultValue: 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH',
   );
 
   static const String _stagingUrl = String.fromEnvironment(
@@ -51,8 +46,6 @@ class SupabaseConfig {
 
   static AppEnvironment get environment {
     switch (_environmentName.trim().toLowerCase()) {
-      case 'current':
-        return AppEnvironment.current;
       case 'local':
         return AppEnvironment.local;
       case 'staging':
@@ -62,15 +55,13 @@ class SupabaseConfig {
       default:
         throw StateError(
           'APP_ENV invalide : $_environmentName. '
-          'Valeurs autorisées : current, local, staging, production.',
+          'Valeurs autorisées : local, staging, production.',
         );
     }
   }
 
   static String get url {
     switch (environment) {
-      case AppEnvironment.current:
-        return _currentUrl;
       case AppEnvironment.local:
         return _requiredValue(_localUrl, 'SUPABASE_LOCAL_URL');
       case AppEnvironment.staging:
@@ -82,8 +73,6 @@ class SupabaseConfig {
 
   static String get publishableKey {
     switch (environment) {
-      case AppEnvironment.current:
-        return _currentPublishableKey;
       case AppEnvironment.local:
         return _requiredValue(
           _localKey,

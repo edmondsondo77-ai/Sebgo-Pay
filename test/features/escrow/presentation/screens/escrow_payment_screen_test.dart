@@ -150,9 +150,38 @@ void main() {
 
       expect(find.text('12500'), findsOneWidget);
       expect(find.text('XOF'), findsOneWidget);
-      expect(find.textContaining('Aucun moyen de paiement'), findsOneWidget);
+      expect(find.text('Orange Money Burkina Faso'), findsOneWidget);
+      expect(find.text('Moov Money Burkina Faso'), findsOneWidget);
+      expect(find.text('Telecel Money Burkina Faso'), findsOneWidget);
+      expect(find.text('Wave Sénégal'), findsNothing);
     });
 
+    testWidgets('propose les moyens burkinabè et transmet ORANGE_BF',
+        (tester) async {
+      final repository = FakeEscrowRepository();
+      final controller = createController(repository);
+      addTearDown(controller.dispose);
+
+      await pumpPaymentScreen(
+        tester,
+        controller: controller,
+      );
+
+      expect(find.text('Orange Money Burkina Faso'), findsOneWidget);
+      expect(find.text('Moov Money Burkina Faso'), findsOneWidget);
+      expect(find.text('Telecel Money Burkina Faso'), findsOneWidget);
+
+      await tester.tap(find.text('Orange Money Burkina Faso'));
+      await tester.pumpAndSettle();
+
+      await fillBuyerPhone(tester, '+22670000000');
+      await tapSubmitPayment(tester);
+
+      expect(repository.initiatePaymentCalls, 1);
+      expect(repository.submittedCountry, 'BF');
+      expect(repository.submittedMethod, 'ORANGE_BF');
+      expect(repository.submittedPhone, '+22670000000');
+    });
     testWidgets('affiche le statut pending après une initiation acceptée',
         (tester) async {
       final repository = FakeEscrowRepository();
@@ -500,7 +529,7 @@ void main() {
         expect(phoneField.controller!.text, isEmpty);
 
         expect(
-          find.textContaining('Aucun moyen de paiement'),
+          find.text('Orange Money Burkina Faso'),
           findsOneWidget,
         );
       },

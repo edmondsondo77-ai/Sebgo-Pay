@@ -1,37 +1,29 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { parseQrPaymentRequest } from "../_shared/qr_payment_validation.ts";
-
-const PUBLIC_ORIGIN = "https://sebgo-pay-web.pages.dev";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": PUBLIC_ORIGIN,
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-api-version",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Max-Age": "86400",
-  "Content-Type": "application/json",
-  "Vary": "Origin",
-};
-
-function jsonResponse(
-  body: Record<string, unknown>,
-  status = 200,
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: corsHeaders,
-  });
-}
+import { resolveCors } from "../_shared/cors.ts";
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  const origin = req.headers.get("origin");
+  const cors = resolveCors(
+    req.headers.get("origin"),
+    Deno.env.get("APP_ENV"),
+    Deno.env.get("SUPABASE_URL"),
+  );
 
-  if (origin && origin !== PUBLIC_ORIGIN) {
+  const jsonResponse = (
+    body: Record<string, unknown>,
+    status = 200,
+  ): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: cors.headers,
+    });
+
+  if (!cors.allowed) {
     return jsonResponse({ error: "ORIGIN_NOT_ALLOWED" }, 403);
   }
 
   if (req.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: corsHeaders });
+    return new Response(null, { status: 204, headers: cors.headers });
   }
 
   if (req.method !== "POST") {

@@ -63,6 +63,33 @@ class _EscrowPaymentScreenState extends State<EscrowPaymentScreen> {
   /// Toute nouvelle méthode doit d'abord être activée et vérifiée
   /// côté backend avant d'être ajoutée ici.
   static const List<PaymentMethodOption> _supportedMethods = [
+    // Burkina Faso
+    PaymentMethodOption(
+      countryCode: 'BF',
+      id: 'ORANGE_BF',
+      name: 'Orange Money Burkina Faso',
+      subtitle: 'Paiement mobile Orange Money',
+      icon: Icons.phone_android_rounded,
+      color: Color(0xFFFF7900),
+    ),
+    PaymentMethodOption(
+      countryCode: 'BF',
+      id: 'MOOV_BF',
+      name: 'Moov Money Burkina Faso',
+      subtitle: 'Paiement mobile Moov Money',
+      icon: Icons.account_balance_wallet_rounded,
+      color: Color(0xFF0057B8),
+    ),
+    PaymentMethodOption(
+      countryCode: 'BF',
+      id: 'TELECEL_BF',
+      name: 'Telecel Money Burkina Faso',
+      subtitle: 'Paiement mobile Telecel Money',
+      icon: Icons.sim_card_rounded,
+      color: Color(0xFFE31E24),
+    ),
+
+    // Sénégal
     PaymentMethodOption(
       countryCode: 'SN',
       id: 'WAVE_SN',

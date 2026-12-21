@@ -1,12 +1,17 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:sebgo_pay/core/errors/app_exception.dart';
+import 'package:sebgo_pay/core/notifications/domain/services/push_installation_lifecycle.dart';
 
 /// Source distante dédiée à la session et à l'authentification.
 class AuthSessionRemoteDataSource {
   final SupabaseClient _client;
+  final PushInstallationLifecycle? _pushInstallationLifecycle;
 
-  AuthSessionRemoteDataSource(this._client);
+  AuthSessionRemoteDataSource(
+    this._client, {
+    PushInstallationLifecycle? pushInstallationLifecycle,
+  }) : _pushInstallationLifecycle = pushInstallationLifecycle;
 
   Future<T> _execute<T>(Future<T> Function() operation) async {
     try {
@@ -39,6 +44,27 @@ class AuthSessionRemoteDataSource {
     required String token,
   }) {
     return _execute(() async {
+      final currentSession = _client.auth.currentSession;
+      final currentUser = _client.auth.currentUser;
+
+      if (currentSession != null || currentUser != null) {
+        final currentPhone = currentUser?.phone?.trim();
+        final requestedPhone = phone.trim();
+
+        if (currentSession == null ||
+            currentUser == null ||
+            currentPhone == null ||
+            currentPhone.isEmpty ||
+            requestedPhone.isEmpty ||
+            currentPhone != requestedPhone) {
+          throw const AuthenticationException(
+            'Une autre session est déjà active. Déconnectez-vous '
+            'avant de vous connecter avec un autre compte.',
+            code: 'ACTIVE_SESSION_PHONE_MISMATCH',
+          );
+        }
+      }
+
       final response = await _client.auth.verifyOTP(
         phone: phone,
         token: token,
@@ -90,6 +116,9 @@ class AuthSessionRemoteDataSource {
 
   Future<void> signOut() {
     return _execute(() async {
+      // Dissocier les installations avant de supprimer la session JWT.
+      // En cas d'échec, la déconnexion reste bloquée.
+      await _pushInstallationLifecycle?.unregisterAll();
       await _client.auth.signOut();
     });
   }

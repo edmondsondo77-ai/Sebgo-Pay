@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sebgo_pay/app/di/injection_container.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/auth_session_controller.dart';
 import 'package:sebgo_pay/features/customer/presentation/controllers/customer_controller.dart';
+import 'package:sebgo_pay/features/customer/presentation/controllers/customer_qr_payment_controller.dart';
 import 'package:sebgo_pay/features/auth/presentation/controllers/merchant_onboarding_controller.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/check_customer_access_usecase.dart';
 import 'package:sebgo_pay/features/auth/domain/usecase/check_merchant_access_usecase.dart';
@@ -41,6 +42,13 @@ void main() {
       );
     });
 
+    test('cree le controleur de paiement QR client', () {
+      final controller = container.createCustomerQrPaymentController();
+
+      expect(controller, isA<CustomerQrPaymentController>());
+
+      controller.dispose();
+    });
     test('cree le controleur onboarding marchand', () {
       expect(
         container.createMerchantOnboardingController(),

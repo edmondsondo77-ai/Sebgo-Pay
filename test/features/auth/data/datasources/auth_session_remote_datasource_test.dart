@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:sebgo_pay/core/errors/app_exception.dart';
 import 'package:sebgo_pay/features/auth/data/datasources/auth_session_remote_datasource.dart';
+import 'package:sebgo_pay/core/notifications/domain/services/push_installation_lifecycle.dart';
 
 const testPhone = '+22670000000';
 const testUserId = '123e4567-e89b-42d3-a456-426614174000';
@@ -52,6 +53,7 @@ SupabaseClient createClient(
 
 Future<AuthSessionRemoteDataSource> createAuthenticatedDataSource({
   required Future<http.Response> Function(http.Request) handler,
+  PushInstallationLifecycle? pushInstallationLifecycle,
 }) async {
   final client = createClient((request) async {
     if (request.url.path == '/auth/v1/verify') {
@@ -60,7 +62,10 @@ Future<AuthSessionRemoteDataSource> createAuthenticatedDataSource({
     return handler(request);
   });
 
-  final dataSource = AuthSessionRemoteDataSource(client);
+  final dataSource = AuthSessionRemoteDataSource(
+    client,
+    pushInstallationLifecycle: pushInstallationLifecycle,
+  );
 
   await dataSource.verifyOtp(
     phone: testPhone,
@@ -68,6 +73,17 @@ Future<AuthSessionRemoteDataSource> createAuthenticatedDataSource({
   );
 
   return dataSource;
+}
+
+class FakePushInstallationLifecycle implements PushInstallationLifecycle {
+  FakePushInstallationLifecycle({this.onUnregisterAll});
+
+  final Future<void> Function()? onUnregisterAll;
+
+  @override
+  Future<void> unregisterAll() async {
+    await onUnregisterAll?.call();
+  }
 }
 
 void main() {
@@ -177,6 +193,33 @@ void main() {
       expect(body['type'], 'sms');
     });
 
+    test('autorise OTP avec le numéro de la session active', () async {
+      var verifyCalls = 0;
+
+      final client = createClient((request) async {
+        if (request.url.path == '/auth/v1/verify') {
+          verifyCalls++;
+        }
+        return jsonResponse(request, successAuthResponse);
+      });
+
+      final dataSource = AuthSessionRemoteDataSource(client);
+
+      await dataSource.verifyOtp(
+        phone: testPhone,
+        token: '123456',
+      );
+
+      verifyCalls = 0;
+
+      final result = await dataSource.verifyOtp(
+        phone: testPhone,
+        token: '654321',
+      );
+
+      expect(result, isTrue);
+      expect(verifyCalls, 1);
+    });
     test('retourne false lorsque la réponse ne contient pas de session',
         () async {
       final client = createClient((request) async {
@@ -196,6 +239,36 @@ void main() {
       expect(result, isFalse);
     });
 
+    test('refuse OTP avec un autre numéro si une session existe', () async {
+      var verifyCalls = 0;
+
+      final dataSource = await createAuthenticatedDataSource(
+        handler: (request) async {
+          if (request.url.path == '/auth/v1/verify') {
+            verifyCalls++;
+          }
+          return jsonResponse(request, successAuthResponse);
+        },
+      );
+
+      verifyCalls = 0;
+
+      await expectLater(
+        dataSource.verifyOtp(
+          phone: '+22676000000',
+          token: '123456',
+        ),
+        throwsA(
+          isA<AuthenticationException>().having(
+            (error) => error.code,
+            'code',
+            'ACTIVE_SESSION_PHONE_MISMATCH',
+          ),
+        ),
+      );
+
+      expect(verifyCalls, 0);
+    });
     test('convertit une erreur OTP en AuthenticationException', () async {
       final client = createClient((request) async {
         return jsonResponse(
@@ -402,28 +475,58 @@ void main() {
   });
 
   group('AuthSessionRemoteDataSource - signOut', () {
-    test('déconnecte correctement la session active', () async {
-      final requests = <http.Request>[];
+    test('dissocie les installations avant de déconnecter la session',
+        () async {
+      final events = <String>[];
+
+      final lifecycle = FakePushInstallationLifecycle(
+        onUnregisterAll: () async {
+          events.add('unregister');
+        },
+      );
 
       final dataSource = await createAuthenticatedDataSource(
+        pushInstallationLifecycle: lifecycle,
         handler: (request) async {
-          requests.add(request);
-
           if (request.url.path == '/auth/v1/logout') {
+            events.add('logout');
             return http.Response('', 204, request: request);
           }
-
           return http.Response('{}', 404, request: request);
         },
       );
 
       await dataSource.signOut();
 
-      final logoutRequest = requests.firstWhere(
-        (request) => request.url.path == '/auth/v1/logout',
+      expect(events, ['unregister', 'logout']);
+    });
+
+    test('ne déconnecte pas si la dissociation échoue', () async {
+      var logoutCalls = 0;
+
+      final lifecycle = FakePushInstallationLifecycle(
+        onUnregisterAll: () async {
+          throw StateError('Échec de dissociation');
+        },
       );
 
-      expect(logoutRequest.method, 'POST');
+      final dataSource = await createAuthenticatedDataSource(
+        pushInstallationLifecycle: lifecycle,
+        handler: (request) async {
+          if (request.url.path == '/auth/v1/logout') {
+            logoutCalls++;
+            return http.Response('', 204, request: request);
+          }
+          return http.Response('{}', 404, request: request);
+        },
+      );
+
+      await expectLater(
+        dataSource.signOut(),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(logoutCalls, 0);
     });
   });
 }
